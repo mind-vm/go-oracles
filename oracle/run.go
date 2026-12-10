@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -162,15 +163,26 @@ func (r *runner[H, P, E]) randomCampaign(t tester) {
 }
 
 func (r *runner[H, P, E]) property(ctx context.Context, replay string) func(*rapid.T) {
+	seenFailure := false
 	return func(rt *rapid.T) {
 		h := r.p.Histories.Generated.Draw(rt, "history")
-		// The failure message must be the same each time rapid replays the
-		// history, or rapid takes the failure for flaky and stops shrinking:
-		// so only the headline goes into it, and the details, which may show
-		// values in an order the contract leaves free, into the log.
-		if headline, details, failed := r.judge(ctx, h); failed {
-			rt.Log(details)
-			rt.Fatalf("%s\nreplay: %s", headline, replay)
+		runs := 1
+		if seenFailure {
+			// Shrinking: a history whose failure needs an unlucky schedule
+			// gets more chances, so the failure survives the replays.
+			runs += r.p.Bounds.Retries
+		}
+		for range runs {
+			// The failure message must be the same each time rapid replays
+			// the history, or rapid takes the failure for flaky and stops
+			// shrinking: so only the headline goes into it, and the details,
+			// which may show values in an order the contract leaves free or
+			// an interleaving that differs per run, into the log.
+			if headline, details, failed := r.judge(ctx, h); failed {
+				seenFailure = true
+				rt.Log(details)
+				rt.Fatalf("%s\nreplay: %s", headline, replay)
+			}
 		}
 	}
 }
@@ -264,7 +276,7 @@ func (r *runner[H, P, E]) judgeReach(ctx context.Context, h H) (headline, detail
 		Checkpoint string `json:"checkpoint"`
 	}{r.p.ID, v.Checkpoint})
 	return fmt.Sprintf("%s %s\nlaw %q violated at %q: %s", ViolationMarker, marker, r.p.ID, v.Checkpoint, r.p.Law.Statement),
-		fmt.Sprintf("history: %+v\nexpected: %+v\ntrace: %s\ndiff: %s", h, want, formatTrace(trace), v.Diff), true, hits
+		fmt.Sprintf("history: %+v\nexpected: %s\ntrace: %s\ndiff: %s", h, formatExpected(want), formatTrace(trace), v.Diff), true, hits
 }
 
 // expect resolves the plan and runs the model.
@@ -387,15 +399,40 @@ func (r *runner[H, P, E]) calibrate(t tester, c Calibration[P]) {
 	t.Logf("calibration %q rejected at %q", c.Name, v.Checkpoint)
 }
 
+// maxTraceLines bounds the trace in failure reports; a concurrent history
+// run many times records far more, and its diff names the run that failed.
+const maxTraceLines = 40
+
 func formatTrace(tr Trace) string {
 	if len(tr) == 0 {
 		return "(empty)"
 	}
 	var b strings.Builder
-	for _, o := range tr {
+	for i, o := range tr {
+		if i == maxTraceLines {
+			fmt.Fprintf(&b, "\n  … %d more observations", len(tr)-i)
+			break
+		}
 		fmt.Fprintf(&b, "\n  %s: %+v", o.Checkpoint, o.Value)
 	}
 	return b.String()
+}
+
+// formatExpected prints the model's result, or only its type when it holds
+// functions, such as a sequential specification.
+func formatExpected(want any) string {
+	v := reflect.ValueOf(want)
+	if v.Kind() == reflect.Func {
+		return fmt.Sprintf("(%T)", want)
+	}
+	if v.Kind() == reflect.Struct {
+		for i := range v.NumField() {
+			if v.Field(i).Kind() == reflect.Func {
+				return fmt.Sprintf("(%T)", want)
+			}
+		}
+	}
+	return fmt.Sprintf("%+v", want)
 }
 
 // runPattern turns a test name into a -run pattern that matches exactly it.

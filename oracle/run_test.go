@@ -385,6 +385,30 @@ func TestShrinkingWithFreeOrder(t *testing.T) {
 	}
 }
 
+// A failure that shows only in some runs, like a race, still shrinks to the
+// minimal history when the property retries during shrinking.
+func TestRetriesKeepScheduleDependentFailure(t *testing.T) {
+	p := sumProperty(true)
+	p.Histories = Histories[sumHistory]{Generated: p.Histories.Generated, Seeds: []uint64{1}}
+	p.States, p.Calibrations = nil, nil
+	p.Bounds.Retries = 30
+	bug := p.Driver
+	p.Driver = func(ctx context.Context, h sumHistory, rec *Recorder) {
+		if rand.IntN(2) == 0 {
+			bug(ctx, h, rec) // counts 7 twice
+			return
+		}
+		sumProperty(false).Driver(ctx, h, rec)
+	}
+	for i := range 3 {
+		ft := runFake(t, p)
+		log := ft.log.String()
+		if strings.Contains(log, "flaky") || !strings.Contains(log, "history: [7]\n") {
+			t.Fatalf("run %d: not shrunk to [7]:\n%s", i, log)
+		}
+	}
+}
+
 func TestGuardRecordsPanic(t *testing.T) {
 	rec := &Recorder{}
 	if !rec.Guard("ok", func() { rec.Observe("ok", 1) }) {

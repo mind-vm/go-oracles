@@ -99,6 +99,11 @@ func (r *Recorder) Guard(checkpoint string, f func()) (ok bool) {
 	return true
 }
 
+// Trace returns a copy of what has been recorded so far and the first error,
+// such as a value that is not plain data. Run reads it after the driver
+// returns; tests of driver helpers read it to look at their recording.
+func (r *Recorder) Trace() (Trace, error) { return r.result() }
+
 func (r *Recorder) result() (Trace, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
