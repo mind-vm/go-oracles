@@ -164,6 +164,16 @@ func Check(ctx context.Context, cfg Config) (*Report, error) {
 	if len(cfg.Only) > 0 {
 		oracles = slices.DeleteFunc(oracles, func(o *Oracle) bool { return !slices.Contains(cfg.Only, o.ID) })
 	}
+	if len(oracles) == 0 && cfg.ListOnly {
+		// A module without oracles yet: the list is the map of unowned code.
+		for _, p := range scoped {
+			if len(p.GoFiles) > 0 {
+				rep.Unowned = append(rep.Unowned, p.ImportPath)
+				cfg.logf("note", "unowned package %s: no oracle owns its code", p.ImportPath)
+			}
+		}
+		return rep, nil
+	}
 	if len(oracles) == 0 {
 		return nil, refuse("no oracle found in %s (oracle test files are named *_oracle_test.go)", strings.Join(cfg.Patterns, " "))
 	}

@@ -3,7 +3,7 @@
 Oracle-based testing for Go, following the method of
 [TanStack Oracles](https://tanstack.com/oracles/latest).
 
-> Status: **pre-alpha, phases P0 (core), P1 (HTTP) and P2 (gap check)**. The API will change.
+> Status: **pre-alpha, phases P0–P3** (core, HTTP, gap check, hardening). The API will change.
 > Requires Go 1.25.
 
 An oracle states a promised behavior as a **law** (statement, authority,
@@ -92,7 +92,8 @@ replay: go test -run '^TestOracle$/^orders\.lifecycle$/^seeds$/^1$' (the campaig
   Production errors are observations (`ObserveErr`), not test failures, and
   so are production panics: `rec.Guard(checkpoint, f)` records a panic as
   `oracle.Panic`, and `httporacle` does this for in-process handlers.
-- Every declared state is entered by a constructed history (ORC-015).
+- Every declared state is entered by a constructed history (ORC-015). Under
+  `go test -tags oracleprobe`, this is verified: see [Reach](#reach).
 - A calibration passes only if the check reports a violation. A corruption
   that changes nothing, or a calibration history that already fails, is an
   error.
@@ -197,6 +198,51 @@ errors, which the service never returns.
 Not in v1: the `extra-work` bound (`Bounds.WorkRatio`), coverage per test
 instead of per run, and mutant schemata.
 
+## Reach
+
+Production marks the states the laws depend on with `probe.Hit`:
+
+```go
+if o.Status == StatusCancelled {
+	probe.Hit("orders.cancel.already-cancelled")
+	return Order{}, ErrConflict
+}
+```
+
+Without the build tag `oracleprobe`, `Hit` is an empty function the compiler
+removes. Under `go test -tags oracleprobe ./...`, `oracle.Run` records the
+probes each history hits and fails a constructed history that does not enter
+the states it names in `Enters`; probes outside `States` and `Measured` are
+logged. The gap check always builds with the tag and never mutates a probe.
+
+## oraclelint
+
+`oraclelint` (a go/analysis analyzer) enforces what review would otherwise
+have to:
+
+| Rule | Check |
+|---|---|
+| ORC-001 | `ID` and the law's statement, authority, limits and status are non-empty literals; IDs are unique in a package |
+| Owns | a non-empty literal list of string literals, as the gap check reads it |
+| ORC-002 | the model lives in its own package or a `model_*.go` file and imports no owned package, also transitively |
+| Driver | the driver calls neither the model nor the check |
+| Data | an observed value's static type has no pointers, functions, channels or unexported fields |
+| ORC-003 | the test function that builds an oracle has a doc comment stating the law and its limits |
+| ORC-015 | `probe.Hit` takes a constant name, and every state in `States` and `Measured` has a `probe.Hit` in owned code |
+
+```sh
+go install github.com/mind-vm/go-oracles/cmd/oraclelint@latest
+oraclelint ./...
+```
+
+## Checklist and agent skill
+
+[docs/oracle-checklist.md](docs/oracle-checklist.md) is the review rubric:
+the ORC requirements of TanStack Oracles, written for Go, each with what
+enforces it. [skills/go-oracles/SKILL.md](skills/go-oracles/SKILL.md) is the
+workflow for coding agents (explore, probe, propose laws, write, close gaps,
+review); copy the folder into `.claude/skills/` of a project to use it.
+
 ## Roadmap
 
 From the phase plan in [docs/fachkonzept.md](docs/fachkonzept.md#10-phasenplan):
@@ -208,20 +254,19 @@ From the phase plan in [docs/fachkonzept.md](docs/fachkonzept.md#10-phasenplan):
 - **P2 Gap check** (done, v1): `cmd/oracle-gaps` with discovery, baseline,
   AST mutants of owned code, `go test -overlay` runner, classification and
   report.
-- **P3 Hardening**: reach probes (`probe.Hit`, build tag `oracleprobe`),
-  `oraclelint` (model independence, required fields), agent skills, mutant
-  schemata.
+- **P3 Hardening** (done): reach probes (`probe.Hit`, build tag
+  `oracleprobe`), `oraclelint`, the checklist and the agent skill. Mutant
+  schemata are left for when the overlay runner gets too slow.
 - **P4 optional**: concurrent histories with linearizability checks,
   black-box mode.
-
-Reach is not verified yet: until P3, constructed histories run like fixed ones
-and only the declaration rules are checked.
 
 ## Development
 
 ```sh
 go vet ./...
 go test -race ./...
+go test -race -tags oracleprobe ./...
+go run ./cmd/oraclelint ./examples/...   # the framework's own tests use fixture oracles
 
 # with Postgres for oracle/pgtemplate
 docker run -d --rm --name go-oracles-pg -e POSTGRES_PASSWORD=oracle -p 55432:5432 postgres:17-alpine

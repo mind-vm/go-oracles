@@ -68,10 +68,11 @@ func TestOracle(t *testing.T) {
 				},
 			},
 		},
-		States:  []string{"orders.cancel.already-cancelled", "orders.foreign.hidden", "orders.list.own-only", "orders.auth.required"},
-		Resolve: m.Resolve,
-		Model:   m.ModelHTTP,
-		Driver:  drive(func(op m.Op) string { return op.As }),
+		States:   []string{"orders.cancel.already-cancelled", "orders.foreign.hidden", "orders.list.own-only", "orders.auth.required"},
+		Measured: []string{"orders.pay.not-open"},
+		Resolve:  m.Resolve,
+		Model:    m.ModelHTTP,
+		Driver:   drive(func(op m.Op) string { return op.As }),
 		Check: func(_ m.Plan, want oracle.Trace, tr oracle.Trace) oracle.Verdict {
 			return oracle.DiffTrace(unordered(want), unordered(tr))
 		},
