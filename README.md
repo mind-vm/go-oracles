@@ -3,7 +3,8 @@
 Oracle-based testing for Go, following the method of
 [TanStack Oracles](https://tanstack.com/oracles/latest).
 
-> Status: **pre-alpha, phase P0 (core)**. The API will change.
+> Status: **pre-alpha, phases P0 (core) and P1 (HTTP)**. The API will change.
+> Requires Go 1.25.
 
 An oracle states a promised behavior as a **law** (statement, authority,
 limits), generates **histories** with [rapid](https://github.com/flyingmutant/rapid),
@@ -96,14 +97,65 @@ replay: go test -run '^TestOracle$/^orders\.lifecycle$/^seeds$/^1$' (the campaig
 - Driver panics, timeouts and non-data observations are oracle errors, which
   never carry the `ORACLE_VIOLATION` marker: only a law kills a mutant.
 
+## HTTP routes
+
+`oracle/httporacle` drives an `http.Handler` in process (or a base URL,
+black-box) and records one `httporacle.Response{Status, Body, Headers}` per
+request. Server-generated values are handled so the model never reads them
+from production:
+
+- **Symbolic references:** a plan names resources `$o1`. `BindRef`/`BindFrom`
+  bind a symbol to the ID in a 2xx response; symbols in paths and JSON
+  bodies are expanded, and bound IDs in responses are turned back into
+  symbols (also inside strings such as `Location: /orders/$o1`).
+- **Masking:** `Mask` maps a route pattern (`"*"`, `"GET /orders/*"`) to JSON
+  pointers (`"/created_at"`, `"/orders/*/created_at"`) whose values become
+  `httporacle.Masked`.
+- **Allowed sets:** `httporacle.AsMultiset("/orders")` puts the arrays at
+  those pointers in a canonical order; applied to both traces in the check,
+  it compares lists without a guaranteed order as multisets.
+- **Calibrations:** `httporacle.SetStatusAt(checkpoint, status)`.
+- `httporacle.JSON(v)` turns a typed value into the generic JSON form of an
+  observed body, so a model can build expected bodies from structs.
+
+```go
+c := &httporacle.Client{
+	Handler: httpapi.New(orders.NewService()),
+	Auth:    func(r *http.Request, as string) { r.Header.Set("X-User", as) },
+	Mask:    map[string][]string{"*": {"/created_at", "/orders/*/created_at"}},
+	Headers: []string{"Location"},
+}
+c.Do(ctx, rec, "op[0] create", httporacle.Request{Method: "POST", Path: "/orders", As: "alice", BindRef: "$o1", BindFrom: "/id"})
+c.Do(ctx, rec, "op[1] cancel", httporacle.Request{Method: "POST", Path: "/orders/$o1/cancel", As: "alice"})
+```
+
+The full HTTP oracle is in [examples/orders/httpapi](examples/orders/httpapi):
+three seeded campaigns and a random one (400 histories) run in about 40 ms.
+
+### Database isolation
+
+Every history needs fresh state. `oracle/pgtemplate` clones a migrated
+template database per history with `CREATE DATABASE … TEMPLATE` (any
+`database/sql` Postgres driver):
+
+```go
+tpl := pgtemplate.New(adminDB, "app_template", dsnFor)
+tpl.Prepare(ctx, migrate)          // once per test binary
+dsn, drop, err := tpl.Clone(ctx)   // once per history
+```
+
+Measured clone plus drop on Postgres 17 in Docker (Apple silicon, small
+schema): median 38 ms, min 23 ms, max 61 ms over 20 runs
+(`TestCloneCost`). Its tests need `ORACLE_PG_DSN` and are skipped without it.
+
 ## Roadmap
 
 From the phase plan in [docs/fachkonzept.md](docs/fachkonzept.md#10-phasenplan):
 
-- **P0 Core** (in progress): `Property`, `Run`, `Recorder`, `Verdict`,
+- **P0 Core** (done): `Property`, `Run`, `Recorder`, `Verdict`,
   calibrations, fixed, seeded, random, constructed and enumerated histories.
-- **P1 HTTP**: `httporacle` with symbolic references, masking, allowed sets,
-  database isolation per history.
+- **P1 HTTP** (done, pending a real route group): `httporacle` with symbolic
+  references, masking, allowed sets; `pgtemplate` for database isolation.
 - **P2 Gap check**: `cmd/oracle-gaps` with discovery, baseline, AST mutants
   of owned code, `go test -overlay` runner, classification and report.
 - **P3 Hardening**: reach probes (`probe.Hit`, build tag `oracleprobe`),
@@ -120,6 +172,10 @@ and only the declaration rules are checked.
 ```sh
 go vet ./...
 go test -race ./...
+
+# with Postgres for oracle/pgtemplate
+docker run -d --rm --name go-oracles-pg -e POSTGRES_PASSWORD=oracle -p 55432:5432 postgres:17-alpine
+ORACLE_PG_DSN='postgres://postgres:oracle@localhost:55432/postgres?sslmode=disable' go test ./oracle/pgtemplate
 ```
 
 ## License and credits
