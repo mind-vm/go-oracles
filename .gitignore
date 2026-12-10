@@ -1,0 +1,6 @@
+# rapid fail files
+testdata/rapid/
+# gap check output
+.oracle-gaps/
+*.test
+*.out
