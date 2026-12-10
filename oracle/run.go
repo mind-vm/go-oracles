@@ -17,6 +17,8 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"pgregory.net/rapid"
+
+	"github.com/mind-vm/go-oracles/oracle/probe"
 )
 
 // ViolationMarker starts the structured line every violation writes to the
@@ -102,9 +104,12 @@ func run[H, P, E any](t tester, p Property[H, P, E]) {
 		}
 		if len(hs.Constructed) > 0 {
 			t.Run("constructed", func(t tester) {
+				if !probe.Enabled {
+					t.Logf("oracle %q: reach is not verified; run the tests with -tags oracleprobe", p.ID)
+				}
 				for _, name := range sortedKeys(hs.Constructed) {
 					c := hs.Constructed[name]
-					t.Run(name, func(t tester) { r.single(t, c.History) })
+					t.Run(name, func(t tester) { r.constructed(t, c) })
 				}
 			})
 		}
@@ -177,6 +182,37 @@ func (r *runner[H, P, E]) single(t tester, h H) {
 	}
 }
 
+// constructed runs a constructed history and, under the oracleprobe tag,
+// requires it to enter the states it names (ORC-015).
+func (r *runner[H, P, E]) constructed(t tester, c Constructed[H]) {
+	t.Helper()
+	headline, details, failed, hits := r.judgeReach(t.Context(), c.History)
+	if failed {
+		t.Fatalf("%s\n%s\nreplay: go test -run '%s'", headline, details, runPattern(t.Name()))
+	}
+	if !probe.Enabled {
+		return
+	}
+	var missing []string
+	for _, s := range c.Enters {
+		if !slices.Contains(hits, s) {
+			missing = append(missing, s)
+		}
+	}
+	if len(missing) > 0 {
+		t.Fatalf("oracle %q: the history does not enter %s, which it names (ORC-015); probes hit: %v", r.p.ID, strings.Join(missing, ", "), hits)
+	}
+	var unclaimed []string
+	for _, h := range hits {
+		if !slices.Contains(r.p.States, h) && !slices.Contains(r.p.Measured, h) {
+			unclaimed = append(unclaimed, h)
+		}
+	}
+	if len(unclaimed) > 0 {
+		t.Logf("probes outside States and Measured: %v", unclaimed)
+	}
+}
+
 func (r *runner[H, P, E]) enumerated(t tester) {
 	t.Helper()
 	n := 0
@@ -201,27 +237,34 @@ func (r *runner[H, P, E]) enumerated(t tester) {
 // for a violation, the headline carries the marker; for an oracle error (a
 // panic, a timeout, data that is not data), it does not.
 func (r *runner[H, P, E]) judge(ctx context.Context, h H) (headline, details string, failed bool) {
+	headline, details, failed, _ = r.judgeReach(ctx, h)
+	return headline, details, failed
+}
+
+// judgeReach is judge that also returns the states the history entered,
+// under the oracleprobe tag.
+func (r *runner[H, P, E]) judgeReach(ctx context.Context, h H) (headline, details string, failed bool, hits []string) {
 	plan, want, err := r.expect(h)
 	if err != nil {
-		return fmt.Sprintf("oracle %q error: %v", r.p.ID, err), fmt.Sprintf("history: %+v", h), true
+		return fmt.Sprintf("oracle %q error: %v", r.p.ID, err), fmt.Sprintf("history: %+v", h), true, nil
 	}
-	trace, err := r.drive(ctx, r.p.Driver, plan)
+	trace, hits, err := r.drive(ctx, r.p.Driver, plan)
 	if err != nil {
-		return fmt.Sprintf("oracle %q error: %v", r.p.ID, err), fmt.Sprintf("history: %+v\ntrace so far: %s", h, formatTrace(trace)), true
+		return fmt.Sprintf("oracle %q error: %v", r.p.ID, err), fmt.Sprintf("history: %+v\ntrace so far: %s", h, formatTrace(trace)), true, hits
 	}
 	v, err := r.check(plan, want, trace)
 	if err != nil {
-		return fmt.Sprintf("oracle %q error: %v", r.p.ID, err), fmt.Sprintf("history: %+v", h), true
+		return fmt.Sprintf("oracle %q error: %v", r.p.ID, err), fmt.Sprintf("history: %+v", h), true, hits
 	}
 	if v.Pass {
-		return "", "", false
+		return "", "", false, hits
 	}
 	marker, _ := json.Marshal(struct {
 		ID         string `json:"id"`
 		Checkpoint string `json:"checkpoint"`
 	}{r.p.ID, v.Checkpoint})
 	return fmt.Sprintf("%s %s\nlaw %q violated at %q: %s", ViolationMarker, marker, r.p.ID, v.Checkpoint, r.p.Law.Statement),
-		fmt.Sprintf("history: %+v\nexpected: %+v\ntrace: %s\ndiff: %s", h, want, formatTrace(trace), v.Diff), true
+		fmt.Sprintf("history: %+v\nexpected: %+v\ntrace: %s\ndiff: %s", h, want, formatTrace(trace), v.Diff), true, hits
 }
 
 // expect resolves the plan and runs the model.
@@ -239,9 +282,23 @@ func (r *runner[H, P, E]) expect(h H) (plan P, want E, err error) {
 	return plan, r.p.Model(plan), nil
 }
 
-// drive runs a driver with the property's timeout. A driver that does not
+// probeMu serializes driver runs under the oracleprobe tag, because probes
+// record into one process-wide collection.
+var probeMu sync.Mutex
+
+// drive runs a driver with the property's timeout and returns the trace and,
+// under the oracleprobe tag, the states entered. A driver that does not
 // return in time is abandoned.
-func (r *runner[H, P, E]) drive(ctx context.Context, driver func(context.Context, P, *Recorder), plan P) (Trace, error) {
+func (r *runner[H, P, E]) drive(ctx context.Context, driver func(context.Context, P, *Recorder), plan P) (trace Trace, hits []string, err error) {
+	if probe.Enabled {
+		probeMu.Lock()
+		defer probeMu.Unlock()
+	}
+	hits = probe.Collect(func() { trace, err = r.driveOnce(ctx, driver, plan) })
+	return trace, hits, err
+}
+
+func (r *runner[H, P, E]) driveOnce(ctx context.Context, driver func(context.Context, P, *Recorder), plan P) (Trace, error) {
 	timeout := r.p.Bounds.timeout()
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -297,7 +354,7 @@ func (r *runner[H, P, E]) calibrate(t tester, c Calibration[P]) {
 
 	var wrong Trace
 	if c.Corrupt != nil {
-		trace, err := r.drive(t.Context(), r.p.Driver, plan)
+		trace, _, err := r.drive(t.Context(), r.p.Driver, plan)
 		if err != nil {
 			t.Fatalf("calibration %q: the real driver failed on history %q: %v", c.Name, c.History, err)
 		}
@@ -313,7 +370,7 @@ func (r *runner[H, P, E]) calibrate(t tester, c Calibration[P]) {
 			t.Fatalf("calibration %q: Corrupt changed nothing in the trace of history %q", c.Name, c.History)
 		}
 	} else {
-		trace, err := r.drive(t.Context(), c.Driver, plan)
+		trace, _, err := r.drive(t.Context(), c.Driver, plan)
 		if err != nil {
 			t.Fatalf("calibration %q: the mutant driver failed instead of giving a wrong answer: %v", c.Name, err)
 		}

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/mind-vm/go-oracles/oracle/probe"
 )
 
 var (
@@ -54,7 +56,11 @@ func (s *Service) Create(user string) Order {
 // that the order exists.
 func (s *Service) lookup(user, id string) (*Order, error) {
 	o, ok := s.orders[id]
-	if !ok || o.Owner != user {
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if o.Owner != user {
+		probe.Hit("orders.foreign.hidden")
 		return nil, ErrNotFound
 	}
 	return o, nil
@@ -78,6 +84,7 @@ func (s *Service) Pay(user, id string) (Order, error) {
 		return Order{}, err
 	}
 	if o.Status != StatusOpen {
+		probe.Hit("orders.pay.not-open")
 		return Order{}, ErrConflict
 	}
 	o.Status = StatusPaid
@@ -92,6 +99,7 @@ func (s *Service) Cancel(user, id string) (Order, error) {
 		return Order{}, err
 	}
 	if o.Status == StatusCancelled {
+		probe.Hit("orders.cancel.already-cancelled")
 		return Order{}, ErrConflict
 	}
 	o.Status = StatusCancelled
@@ -104,9 +112,11 @@ func (s *Service) List(user string) []Order {
 	defer s.mu.Unlock()
 	out := []Order{}
 	for _, o := range s.orders {
-		if o.Owner == user {
-			out = append(out, *o)
+		if o.Owner != user {
+			probe.Hit("orders.list.own-only")
+			continue
 		}
+		out = append(out, *o)
 	}
 	return out
 }
