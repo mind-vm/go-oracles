@@ -3,21 +3,52 @@
 Oracle-based testing for Go, following the method of
 [TanStack Oracles](https://tanstack.com/oracles/latest).
 
-> Status: **pre-alpha, phases P0–P4** (core, HTTP, gap check, hardening, concurrency). The API will change.
-> Requires Go 1.25.
+> Status: **v0.x, pre-release.** The method is complete (core, HTTP, gap
+> check, reach, concurrency); the API may still change between minor
+> versions. Requires Go 1.25.
 
 An oracle states a promised behavior as a **law** (statement, authority,
 limits), generates **histories** with [rapid](https://github.com/flyingmutant/rapid),
 derives the expected result from an **independent model**, runs the **real
 implementation** through a **driver** that only records **observations**, and
 lets the **check** alone decide whether the trace violates the law.
-**Calibrations** prove that the check rejects known wrong answers. Later
-phases add **reach** probes and a **gap check** that mutates the code an
-oracle owns: every mutant no law rejects is a gap.
+**Calibrations** prove that the check rejects known wrong answers, **reach**
+probes prove that the histories enter the states the law depends on, and a
+**gap check** mutates the code an oracle owns: every mutant no law rejects is
+a gap.
 
 This is not a 1:1 port of `@tanstack/oracles`. The method, the terms and the
-ORC checklist IDs are taken over; the API is idiomatic Go. The design is in
-[docs/fachkonzept.md](docs/fachkonzept.md) (German).
+ORC checklist IDs are taken over; the API is idiomatic Go.
+
+## Get started
+
+```sh
+go get github.com/mind-vm/go-oracles@latest
+go install github.com/mind-vm/go-oracles/cmd/oracle-gaps@latest
+go install github.com/mind-vm/go-oracles/cmd/oraclelint@latest
+```
+
+| You want to | Read |
+|---|---|
+| write your first oracle, step by step | [docs/guide.md](docs/guide.md) and [examples/quickstart](examples/quickstart) |
+| let a coding agent write and harden oracles | [docs/agents.md](docs/agents.md) |
+| review an oracle | [docs/oracle-checklist.md](docs/oracle-checklist.md) |
+| look up an API | `go doc github.com/mind-vm/go-oracles/oracle` (and `/httporacle`, `/linearize`, `/probe`, `/pgtemplate`) |
+
+The sections below are the reference for each part.
+
+### With a coding agent
+
+The skill in [skills/go-oracles](skills/go-oracles) teaches an agent the whole
+workflow: finding candidates, proposing laws, writing the oracle, closing
+gaps, reviewing. In Claude Code:
+
+```
+/plugin install go-oracles --marketplace mind-vm/go-oracles
+```
+
+Codex and other agents that read Agent Skills, and agents that only read
+`AGENTS.md`: see [docs/agents.md](docs/agents.md).
 
 ## Example
 
@@ -57,7 +88,9 @@ func TestOracle(t *testing.T) {
 }
 ```
 
-The full example is in [examples/orders](examples/orders). `Run` registers
+The full example is in [examples/orders](examples/orders); the smallest
+complete one, explained line by line in the [guide](docs/guide.md), is
+[examples/quickstart](examples/quickstart). `Run` registers
 these subtests under the property's ID:
 
 | Subtest | What runs |
@@ -190,10 +223,12 @@ Flags: `-out`, `-jobs`, `-timeout`, `-only <ids>`, `-max-mutants`, `-list`,
 `-fail-on-gaps`. Exit codes: 0 completed (gaps may be open), 1 gaps with
 `-fail-on-gaps`, 2 refused, 3 internal error.
 
-On the examples, 58 mutants run in about 12 seconds: 50 killed, 1 invalid,
-and 7 gaps the oracles cannot close yet: five removed locks (the histories
-are sequential; the laws' limits say so) and the 500 branch for unknown
-errors, which the service never returns.
+On the four example oracles, 94 mutants run in about a minute: 81 killed,
+3 invalid, and 10 gaps the oracles cannot close yet. Eight are removed locks
+in code whose laws judge one client at a time (their limits say so, see
+[Concurrent histories](#concurrent-histories)), and two are the 500 branch
+for unknown errors, which the service never returns. The payments oracle
+kills every mutant of its code, removed locks included.
 
 Not in v1: the `extra-work` bound (`Bounds.WorkRatio`), coverage per test
 instead of per run, and mutant schemata.
@@ -314,9 +349,10 @@ oraclelint ./...
 
 [docs/oracle-checklist.md](docs/oracle-checklist.md) is the review rubric:
 the ORC requirements of TanStack Oracles, written for Go, each with what
-enforces it. [skills/go-oracles/SKILL.md](skills/go-oracles/SKILL.md) is the
-workflow for coding agents (explore, probe, propose laws, write, close gaps,
-review); copy the folder into `.claude/skills/` of a project to use it.
+enforces it. [skills/go-oracles](skills/go-oracles) is the workflow for
+coding agents (set up, explore, probe, propose laws, write, close gaps,
+review) with an API reference by task; [docs/agents.md](docs/agents.md)
+says how to install it in Claude Code, Codex and other agents.
 
 ## Roadmap
 

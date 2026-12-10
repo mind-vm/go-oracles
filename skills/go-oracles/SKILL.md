@@ -1,16 +1,17 @@
 ---
 name: go-oracles
-description: Oracle testing for Go with go-oracles. Use when writing or changing an oracle (oracle.Property, *_oracle_test.go), closing gaps from oracle-gaps, reviewing an oracle, or finding which Go code deserves one.
+description: Oracle testing for Go with go-oracles. Use when setting up go-oracles in a module, writing or changing an oracle (oracle.Property, *_oracle_test.go), closing gaps from oracle-gaps, reviewing an oracle, or finding which Go code deserves one.
 ---
 
 # go-oracles
 
 An oracle judges real code against a **law** through an independent **model**.
-The terms (law, authority, limits, history, plan, model, driver, check,
-calibration, reach, owns, kill, gap) and the tools are described in
-https://github.com/mind-vm/go-oracles/blob/main/README.md; the API is in
-`go doc` for `github.com/mind-vm/go-oracles/oracle` and its subpackages. The
-review rubric is the **checklist**:
+[reference.md](reference.md) is the API by task: property skeleton, recorder,
+verdicts, calibrations, probes, HTTP, concurrency, commands. Read it before
+writing oracle code. The terms and a worked example are in the guide,
+https://github.com/mind-vm/go-oracles/blob/main/docs/guide.md, and exact
+signatures are in `go doc github.com/mind-vm/go-oracles/oracle/...`. The
+review rubric is the **checklist**,
 https://github.com/mind-vm/go-oracles/blob/main/docs/oracle-checklist.md.
 
 Two rules hold in every step:
@@ -22,6 +23,16 @@ Two rules hold in every step:
 - **Humans adopt laws.** Write every law you propose with
   `Status: oracle.Open` (a question) or `oracle.Observed` (production does it,
   nobody decided). A human sets `oracle.Adopted`.
+
+## 0. Set up
+
+In the target module, check `go.mod` for `github.com/mind-vm/go-oracles`.
+If it is missing, run `go get github.com/mind-vm/go-oracles@latest`. Make
+`oraclelint` and `oracle-gaps` runnable, either with `go install
+github.com/mind-vm/go-oracles/cmd/{oraclelint,oracle-gaps}@latest` or as
+`go run github.com/mind-vm/go-oracles/cmd/<tool>@<version>`.
+
+Done when `oracle-gaps -list ./...` runs in the module.
 
 ## 1. Explore
 
