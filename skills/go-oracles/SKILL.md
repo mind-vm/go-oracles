@@ -90,8 +90,10 @@ gap, in order of the report:
 
 Every gap ends in a kill or in removing the code. Where closing a gap needs a
 contract decision, it goes to the human with the mutant's diff; where it
-needs a capability the oracle lacks (such as concurrent histories), the law's
-limits name it.
+needs a capability the oracle lacks, the law's limits name it. A survived
+`remove-lock`, or any law about retries, idempotency or two users acting at
+once, calls for concurrent histories: a second property with
+`oracle/linearize` (see the README section "Concurrent histories").
 
 Done when `oracle-gaps` reports no gaps, or every remaining gap is named in a
 law's limits or handed to the human.

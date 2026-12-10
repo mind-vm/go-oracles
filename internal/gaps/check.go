@@ -341,7 +341,9 @@ func Check(ctx context.Context, cfg Config) (*Report, error) {
 			rep.Gaps++
 			r.Hint = hints[r.Kind]
 			if r.Operator == "remove-lock" && r.Kind == Survived {
-				r.Hint = "The lock guards concurrent access, but every history is sequential: only concurrent histories can kill this mutant. Until the oracle has them, its law's Limits must name concurrency."
+				r.Hint = "The lock guards concurrent access, and no history ran this code at the same time from two clients with a visible effect. " +
+					"Add concurrent histories (package oracle/linearize) whose ops overlap here; a race that needs a narrow interleaving shows " +
+					"with more Attempts and Jitter, or once the critical section waits on I/O. Until then, the law's Limits must name concurrency."
 			}
 			cfg.logf("gap", "%s %s:%d (%s) %s → %s", r.Kind, rel(root, r.File), r.Line, r.Operator, r.Original, r.Replacement)
 		}
