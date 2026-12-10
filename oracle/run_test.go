@@ -379,3 +379,21 @@ func TestShrinkingWithFreeOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestGuardRecordsPanic(t *testing.T) {
+	rec := &Recorder{}
+	if !rec.Guard("ok", func() { rec.Observe("ok", 1) }) {
+		t.Fatal("Guard reported a panic for a normal call")
+	}
+	if rec.Guard("boom", func() { panic("nil map") }) {
+		t.Fatal("Guard reported no panic")
+	}
+	tr, err := rec.result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Trace{{"ok", 1}, {"boom", Panic{Message: "nil map"}}}
+	if v := DiffTrace(want, tr); !v.Pass {
+		t.Fatal(v.Diff)
+	}
+}

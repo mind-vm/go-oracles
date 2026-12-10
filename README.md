@@ -3,7 +3,7 @@
 Oracle-based testing for Go, following the method of
 [TanStack Oracles](https://tanstack.com/oracles/latest).
 
-> Status: **pre-alpha, phases P0 (core) and P1 (HTTP)**. The API will change.
+> Status: **pre-alpha, phases P0 (core), P1 (HTTP) and P2 (gap check)**. The API will change.
 > Requires Go 1.25.
 
 An oracle states a promised behavior as a **law** (statement, authority,
@@ -89,7 +89,9 @@ replay: go test -run '^TestOracle$/^orders\.lifecycle$/^seeds$/^1$' (the campaig
   `adopted` law runs; `observed` and `open` laws are skipped and protect nothing.
 - Observations are plain data: pointers, functions, channels and structs with
   unexported fields are rejected, and values are deep-copied when recorded.
-  Production errors are observations (`ObserveErr`), not test failures.
+  Production errors are observations (`ObserveErr`), not test failures, and
+  so are production panics: `rec.Guard(checkpoint, f)` records a panic as
+  `oracle.Panic`, and `httporacle` does this for in-process handlers.
 - Every declared state is entered by a constructed history (ORC-015).
 - A calibration passes only if the check reports a violation. A corruption
   that changes nothing, or a calibration history that already fails, is an
@@ -148,6 +150,53 @@ Measured clone plus drop on Postgres 17 in Docker (Apple silicon, small
 schema): median 38 ms, min 23 ms, max 61 ms over 20 runs
 (`TestCloneCost`). Its tests need `ORACLE_PG_DSN` and are skipped without it.
 
+## Gap check
+
+`oracle-gaps` mutates the code oracles own and reports every mutant that no
+law rejects. A gap is closed only by a kill or by removing the code; there
+are no equivalent mutants.
+
+```sh
+go install github.com/mind-vm/go-oracles/cmd/oracle-gaps@latest
+oracle-gaps ./...          # in the module to check
+```
+
+1. **Discovery:** oracle test files (`*_oracle_test.go`) are parsed; each
+   `oracle.Property` literal gives its `ID` and `Owns` (literals, read
+   statically). `Owns` names packages or functions
+   (`example.com/app/orders.(*Service).Cancel`).
+2. **Baseline:** the owning tests run twice under `ORACLE_GAPS=1` (only the
+   seeded, fixed, constructed and enumerated campaigns), the first time with
+   coverage of the owned packages. An oracle that fails or flakes at
+   baseline judges no mutant.
+3. **Mutants** of owned functions: comparison, equality, logical and
+   arithmetic operators, negated conditions, booleans, integer constants,
+   removed calls and assignments, a removed lock with its deferred unlock,
+   `return err` → `return nil`, and `http.Status*` constants. `probe.*`
+   calls are never mutated.
+4. **Runs:** each reached mutant runs the owning tests with
+   `go test -overlay`, in parallel. Code the baseline never ran is
+   `not-reached` without a run.
+5. **Classification:** `killed` only by an `ORACLE_VIOLATION` of an owning
+   oracle. Gaps are `not-reached`, `survived`, `crashed` (an oracle error or
+   a crash of the test binary), `unregistered-kill` (a failure without an
+   owning law) and `timeout`; `invalid` mutants do not compile and `blocked`
+   ones have no healthy owner.
+6. **Report:** `.oracle-gaps/summary.md` (each gap with its diff, location,
+   owners and what to add), `results.json` and logs.
+
+Flags: `-out`, `-jobs`, `-timeout`, `-only <ids>`, `-max-mutants`, `-list`,
+`-fail-on-gaps`. Exit codes: 0 completed (gaps may be open), 1 gaps with
+`-fail-on-gaps`, 2 refused, 3 internal error.
+
+On the examples, 58 mutants run in about 12 seconds: 50 killed, 1 invalid,
+and 7 gaps the oracles cannot close yet: five removed locks (the histories
+are sequential; the laws' limits say so) and the 500 branch for unknown
+errors, which the service never returns.
+
+Not in v1: the `extra-work` bound (`Bounds.WorkRatio`), coverage per test
+instead of per run, and mutant schemata.
+
 ## Roadmap
 
 From the phase plan in [docs/fachkonzept.md](docs/fachkonzept.md#10-phasenplan):
@@ -156,8 +205,9 @@ From the phase plan in [docs/fachkonzept.md](docs/fachkonzept.md#10-phasenplan):
   calibrations, fixed, seeded, random, constructed and enumerated histories.
 - **P1 HTTP** (done, pending a real route group): `httporacle` with symbolic
   references, masking, allowed sets; `pgtemplate` for database isolation.
-- **P2 Gap check**: `cmd/oracle-gaps` with discovery, baseline, AST mutants
-  of owned code, `go test -overlay` runner, classification and report.
+- **P2 Gap check** (done, v1): `cmd/oracle-gaps` with discovery, baseline,
+  AST mutants of owned code, `go test -overlay` runner, classification and
+  report.
 - **P3 Hardening**: reach probes (`probe.Hit`, build tag `oracleprobe`),
   `oraclelint` (model independence, required fields), agent skills, mutant
   schemata.
