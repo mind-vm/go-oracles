@@ -15,14 +15,15 @@ import (
 type Op struct {
 	Kind  string // create | get | pay | cancel | list (list only over HTTP)
 	Order string // "$o1" … "$o3"; unused by list
-	As    string // "alice" | "bob"
+	As    string // "alice" | "bob", or "" for an anonymous request (HTTP only)
 }
 
 // History is any sequence of ops, as generated.
 type History []Op
 
 // Plan is a history with the plan rule applied: a create of a symbol that is
-// already bound is dropped, so every symbol names at most one order.
+// already bound is dropped, so every symbol names at most one order. An
+// anonymous create binds nothing.
 type Plan []Op
 
 // Result is the outcome of one op in the domain model.
@@ -35,7 +36,7 @@ func Resolve(h History) Plan {
 	bound := map[string]bool{}
 	var p Plan
 	for _, op := range h {
-		if op.Kind == "create" {
+		if op.Kind == "create" && op.As != "" {
 			if bound[op.Order] {
 				continue
 			}
@@ -135,7 +136,8 @@ func Model(p Plan) oracle.Trace {
 	return out
 }
 
-// Ops builds a history from lines such as "create $o1 alice" or "list alice".
+// Ops builds a history from lines such as "create $o1 alice" or "list alice";
+// the user "-" is anonymous.
 func Ops(lines ...string) History {
 	h := make(History, len(lines))
 	for i, l := range lines {
@@ -147,6 +149,9 @@ func Ops(lines ...string) History {
 			op.As, op.Order = op.Order, ""
 		default:
 			panic(fmt.Sprintf("op %q: want \"kind $order user\" or \"list user\"", l))
+		}
+		if op.As == "-" {
+			op.As = ""
 		}
 		h[i] = op
 	}

@@ -73,7 +73,8 @@ type Client struct {
 	Headers []string
 }
 
-// Do sends r and records the response at checkpoint. Transport failures and
+// Do sends r and records the response at checkpoint. A panic of an
+// in-process handler is recorded as oracle.Panic. Transport failures and
 // misuse panic, which the oracle reports as an oracle error, never as a law
 // violation.
 func (c *Client) Do(ctx context.Context, rec *oracle.Recorder, checkpoint string, r Request) {
@@ -81,7 +82,18 @@ func (c *Client) Do(ctx context.Context, rec *oracle.Recorder, checkpoint string
 		c.Refs = NewRefs()
 	}
 	req := c.newRequest(ctx, r)
-	status, header, raw := c.send(req)
+	var status int
+	var header http.Header
+	var raw []byte
+	if c.Handler != nil {
+		// A panic of an in-process handler is production's answer, not a
+		// broken driver: record it, so the law judges it.
+		if !rec.Guard(checkpoint, func() { status, header, raw = c.send(req) }) {
+			return
+		}
+	} else {
+		status, header, raw = c.send(req)
+	}
 
 	body := decode(header, raw)
 	if r.BindRef != "" && status >= 200 && status < 300 {
