@@ -1,0 +1,63 @@
+package oraclemodel
+
+import (
+	"github.com/mind-vm/go-oracles/oracle"
+	"github.com/mind-vm/go-oracles/oracle/httporacle"
+)
+
+// The HTTP contract of the example (examples/orders/httpapi/README.md):
+//
+//	POST /orders              201 order, Location: /orders/{id}
+//	GET  /orders              200 {"orders": [order…]}, any order
+//	GET  /orders/{id}         200 order | 404
+//	POST /orders/{id}/pay     200 order | 404 | 409
+//	POST /orders/{id}/cancel  200 order | 404 | 409
+//
+// An order is {"id", "owner", "status", "created_at"}; errors are
+// {"error": "not_found" | "conflict"}. created_at is free, so it is masked.
+
+type orderBody struct {
+	ID        string `json:"id"`
+	Owner     string `json:"owner"`
+	Status    string `json:"status"`
+	CreatedAt string `json:"created_at"`
+}
+
+func body(o Order) any {
+	return httporacle.JSON(orderBody{ID: o.Symbol, Owner: o.Owner, Status: o.Status, CreatedAt: httporacle.Masked})
+}
+
+func errorResponse(code string) httporacle.Response {
+	status := map[string]int{"not_found": 404, "conflict": 409}[code]
+	return httporacle.Response{Status: status, Body: httporacle.JSON(map[string]string{"error": code})}
+}
+
+// ModelHTTP returns the trace the HTTP contract owes for a plan.
+func ModelHTTP(p Plan) oracle.Trace {
+	s := NewState()
+	var out oracle.Trace
+	for i, op := range p {
+		var resp httporacle.Response
+		if op.Kind == "list" {
+			orders := []any{}
+			for _, o := range s.Visible(op.As) {
+				orders = append(orders, body(o))
+			}
+			resp = httporacle.Response{Status: 200, Body: map[string]any{"orders": orders}}
+		} else {
+			r := s.Apply(op)
+			switch {
+			case r.Code != "ok":
+				resp = errorResponse(r.Code)
+			case op.Kind == "create":
+				o, _ := s.Order(op.Order, op.As)
+				resp = httporacle.Response{Status: 201, Body: body(o), Headers: map[string]string{"Location": "/orders/" + op.Order}}
+			default:
+				o, _ := s.Order(op.Order, op.As)
+				resp = httporacle.Response{Status: 200, Body: body(o)}
+			}
+		}
+		out = append(out, oracle.Observation{Checkpoint: Checkpoint(i, op), Value: resp})
+	}
+	return out
+}

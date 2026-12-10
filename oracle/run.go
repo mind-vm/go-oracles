@@ -148,16 +148,21 @@ func (r *runner[H, P, E]) randomCampaign(t tester) {
 func (r *runner[H, P, E]) property(ctx context.Context, replay string) func(*rapid.T) {
 	return func(rt *rapid.T) {
 		h := r.p.Histories.Generated.Draw(rt, "history")
-		if report, failed := r.judge(ctx, h); failed {
-			rt.Fatalf("%s\nreplay: %s", report, replay)
+		// The failure message must be the same each time rapid replays the
+		// history, or rapid takes the failure for flaky and stops shrinking:
+		// so only the headline goes into it, and the details, which may show
+		// values in an order the contract leaves free, into the log.
+		if headline, details, failed := r.judge(ctx, h); failed {
+			rt.Log(details)
+			rt.Fatalf("%s\nreplay: %s", headline, replay)
 		}
 	}
 }
 
 func (r *runner[H, P, E]) single(t tester, h H) {
 	t.Helper()
-	if report, failed := r.judge(t.Context(), h); failed {
-		t.Fatalf("%s\nreplay: go test -run '%s'", report, runPattern(t.Name()))
+	if headline, details, failed := r.judge(t.Context(), h); failed {
+		t.Fatalf("%s\n%s\nreplay: go test -run '%s'", headline, details, runPattern(t.Name()))
 	}
 }
 
@@ -166,8 +171,8 @@ func (r *runner[H, P, E]) enumerated(t tester) {
 	n := 0
 	var report string
 	for h := range r.p.Histories.Enumerated {
-		var failed bool
-		if report, failed = r.judge(t.Context(), h); failed {
+		if headline, details, failed := r.judge(t.Context(), h); failed {
+			report = headline + "\n" + details
 			break
 		}
 		n++
@@ -181,31 +186,31 @@ func (r *runner[H, P, E]) enumerated(t tester) {
 	t.Logf("%d enumerated histories kept the law", n)
 }
 
-// judge runs one history and returns a report when it fails: a violation,
-// with the marker, or an oracle error (a panic, a timeout, data that is not
-// data), without it.
-func (r *runner[H, P, E]) judge(ctx context.Context, h H) (string, bool) {
+// judge runs one history. When it fails it returns a headline and details:
+// for a violation, the headline carries the marker; for an oracle error (a
+// panic, a timeout, data that is not data), it does not.
+func (r *runner[H, P, E]) judge(ctx context.Context, h H) (headline, details string, failed bool) {
 	plan, want, err := r.expect(h)
 	if err != nil {
-		return fmt.Sprintf("oracle %q error: %v\nhistory: %+v", r.p.ID, err, h), true
+		return fmt.Sprintf("oracle %q error: %v", r.p.ID, err), fmt.Sprintf("history: %+v", h), true
 	}
 	trace, err := r.drive(ctx, r.p.Driver, plan)
 	if err != nil {
-		return fmt.Sprintf("oracle %q error: %v\nhistory: %+v\ntrace so far: %s", r.p.ID, err, h, formatTrace(trace)), true
+		return fmt.Sprintf("oracle %q error: %v", r.p.ID, err), fmt.Sprintf("history: %+v\ntrace so far: %s", h, formatTrace(trace)), true
 	}
 	v, err := r.check(plan, want, trace)
 	if err != nil {
-		return fmt.Sprintf("oracle %q error: %v\nhistory: %+v", r.p.ID, err, h), true
+		return fmt.Sprintf("oracle %q error: %v", r.p.ID, err), fmt.Sprintf("history: %+v", h), true
 	}
 	if v.Pass {
-		return "", false
+		return "", "", false
 	}
 	marker, _ := json.Marshal(struct {
 		ID         string `json:"id"`
 		Checkpoint string `json:"checkpoint"`
 	}{r.p.ID, v.Checkpoint})
-	return fmt.Sprintf("%s %s\nlaw %q violated at %q: %s\nhistory: %+v\nexpected: %+v\ntrace: %s\ndiff: %s",
-		ViolationMarker, marker, r.p.ID, v.Checkpoint, r.p.Law.Statement, h, want, formatTrace(trace), v.Diff), true
+	return fmt.Sprintf("%s %s\nlaw %q violated at %q: %s", ViolationMarker, marker, r.p.ID, v.Checkpoint, r.p.Law.Statement),
+		fmt.Sprintf("history: %+v\nexpected: %+v\ntrace: %s\ndiff: %s", h, want, formatTrace(trace), v.Diff), true
 }
 
 // expect resolves the plan and runs the model.
