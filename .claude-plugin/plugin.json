@@ -1,0 +1,13 @@
+{
+  "name": "go-oracles",
+  "displayName": "go-oracles",
+  "version": "0.1.0",
+  "description": "Oracle testing for Go: write, review and harden oracles with go-oracles (laws, independent models, calibrations, gap check).",
+  "author": {
+    "name": "mind-vm"
+  },
+  "homepage": "https://github.com/mind-vm/go-oracles",
+  "repository": "https://github.com/mind-vm/go-oracles",
+  "license": "MIT",
+  "keywords": ["go", "testing", "oracles", "property-based-testing", "mutation-testing"]
+}
