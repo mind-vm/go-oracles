@@ -19,7 +19,7 @@ import (
 // and every answer carries the balance after the op (a refusal leaves it
 // unchanged).
 //
-// Authority: docs/guide.md (example law).
+// Authority: examples/quickstart/README.md, "Contract".
 // Limits: one client at a time (concurrent calls are not judged); no
 // overflow; no currencies.
 //
@@ -30,7 +30,7 @@ func TestOracle(t *testing.T) {
 		ID: "wallet.never-negative",
 		Law: oracle.Law{
 			Statement: "For every op sequence the balance moves by exactly each positive amount, never goes below zero, refused ops change nothing, and every answer carries the balance.",
-			Authority: "docs/guide.md (example law)",
+			Authority: "examples/quickstart/README.md#contract",
 			Limits:    []string{"one client at a time", "no overflow", "no currencies"},
 			Status:    oracle.Adopted,
 		},

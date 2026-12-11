@@ -230,7 +230,7 @@ in code whose laws judge one client at a time (their limits say so, see
 for unknown errors, which the service never returns. The payments oracle
 kills every mutant of its code, removed locks included.
 
-Not in v1: the `extra-work` bound (`Bounds.WorkRatio`), coverage per test
+Not yet: an `extra-work` bound (a mutant that only gets slower), coverage per test
 instead of per run, and mutant schemata.
 
 ## Reach
@@ -356,23 +356,19 @@ says how to install it in Claude Code, Codex and other agents.
 
 ## Roadmap
 
-From the phase plan in [docs/fachkonzept.md](docs/fachkonzept.md#10-phasenplan):
+Done in v0.1: the core, HTTP routes, database isolation, the gap check,
+reach probes, `oraclelint`, concurrent histories and the agent skill. The
+decisions behind them are in [docs/design.md](docs/design.md), and changes
+per version in [CHANGELOG.md](CHANGELOG.md).
 
-- **P0 Core** (done): `Property`, `Run`, `Recorder`, `Verdict`,
-  calibrations, fixed, seeded, random, constructed and enumerated histories.
-- **P1 HTTP** (done, pending a real route group): `httporacle` with symbolic
-  references, masking, allowed sets; `pgtemplate` for database isolation.
-- **P2 Gap check** (done, v1): `cmd/oracle-gaps` with discovery, baseline,
-  AST mutants of owned code, `go test -overlay` runner, classification and
-  report.
-- **P3 Hardening** (done): reach probes (`probe.Hit`, build tag
-  `oracleprobe`), `oraclelint`, the checklist and the agent skill. Mutant
-  schemata are left for when the overlay runner gets too slow.
-- **P4** (done): concurrent histories with linearizability checks
-  (`oracle/linearize`, porcupine), retries while shrinking, deadlocks as
-  violations; black-box mode through `httporacle.Client.BaseURL`. There is
-  no HTTP-specific wrapper yet: an `Invoke` can call `httporacle.Client.Do`,
-  with `Refs` set before the clients start (it is created lazily otherwise).
+Next:
+
+- **Real-world pilot.** Run the method on a production route group and feed
+  back what the API misses.
+- **HTTP helper for concurrent histories.** An `Invoke` can call
+  `httporacle.Client.Do` today, with `Refs` set before the clients start.
+- **Faster gap check.** Mutant schemata, coverage per test, and the
+  `extra-work` bound.
 
 ## Development
 
@@ -381,6 +377,7 @@ go vet ./...
 go test -race ./...
 go test -race -tags oracleprobe ./...
 go run ./cmd/oraclelint ./examples/...   # the framework's own tests use fixture oracles
+go run ./cmd/oracle-gaps ./examples/...  # gap check on the examples, about a minute
 
 # with Postgres for oracle/pgtemplate
 docker run -d --rm --name go-oracles-pg -e POSTGRES_PASSWORD=oracle -p 55432:5432 postgres:17-alpine

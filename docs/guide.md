@@ -74,7 +74,7 @@ contract section or the decision, with who and when) and its **limits**.
 ```go
 Law: oracle.Law{
 	Statement: "For every op sequence the balance moves by exactly each positive amount, never goes below zero, refused ops change nothing, and every answer carries the balance.",
-	Authority: "docs/guide.md (example law)",
+	Authority: "examples/quickstart/README.md#contract",
 	Limits:    []string{"one client at a time", "no overflow", "no currencies"},
 	Status:    oracle.Adopted,
 },
