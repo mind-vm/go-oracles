@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **HTTP** (`oracle/httporacle`): `Request.Header` sends extra headers, such
+  as `Idempotency-Key`. `Client.Tokens` observes opaque values that change or
+  repeat, such as content hashes, as `$token1`, `$token2`, …. `Client.Do`
+  returns the observed response, so a driver can send on what it read.
+
 ## v0.1.0 (2026-12-29)
 
 First public version. The API may still change in minor versions before

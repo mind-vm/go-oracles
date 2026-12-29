@@ -117,3 +117,51 @@ func TestInProcessRequestIsAServerRequest(t *testing.T) {
 		t.Fatal(v.Diff)
 	}
 }
+
+// A document whose version hash follows its content: it changes with an edit
+// and comes back when the content does.
+func TestTokensAndHeaders(t *testing.T) {
+	content, key := "a", ""
+	hash := func() string { return "hash-of-" + content }
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key = r.Header.Get("Idempotency-Key")
+		if m := r.Header.Get("If-Match"); m != "" && m != hash() {
+			w.WriteHeader(http.StatusPreconditionFailed)
+			return
+		}
+		if r.Method == http.MethodPut {
+			b, _ := io.ReadAll(r.Body)
+			content = string(b)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"hash": hash(), "note": "is " + hash(), "empty": ""})
+	})
+	c := &Client{Handler: h, Tokens: map[string][]string{"*": {"/hash", "/empty"}}}
+	rec := &oracle.Recorder{}
+	ctx := t.Context()
+	first := c.Do(ctx, rec, "read", Request{Path: "/doc"})
+	c.Do(ctx, rec, "edit", Request{Method: "PUT", Path: "/doc", Body: "b", Header: map[string]string{"Idempotency-Key": "k1"}})
+	if key != "k1" {
+		t.Errorf("Idempotency-Key = %q", key)
+	}
+	read, _ := lookup(first.Body, "/hash")
+	c.Do(ctx, rec, "stale", Request{Method: "PUT", Path: "/doc", Body: "c", Header: map[string]string{"If-Match": read.(string)}})
+	c.Do(ctx, rec, "current", Request{Method: "PUT", Path: "/doc", Body: "a", Header: map[string]string{"If-Match": "$token2"}})
+
+	doc := func(tok string) Response {
+		return Response{Status: 200, Body: JSON(map[string]string{"hash": tok, "note": "is " + tok, "empty": ""})}
+	}
+	got, err := rec.Trace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := oracle.Trace{
+		{Checkpoint: "read", Value: doc("$token1")},
+		{Checkpoint: "edit", Value: doc("$token2")},
+		{Checkpoint: "stale", Value: Response{Status: 412}},
+		{Checkpoint: "current", Value: doc("$token1")},
+	}
+	if v := oracle.DiffTrace(want, got); !v.Pass {
+		t.Fatalf("at %s: %s", v.Checkpoint, v.Diff)
+	}
+}

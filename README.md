@@ -152,6 +152,12 @@ from production:
 - **Masking:** `Mask` maps a route pattern (`"*"`, `"GET /orders/*"`) to JSON
   pointers (`"/created_at"`, `"/orders/*/created_at"`) whose values become
   `httporacle.Masked`.
+- **Tokens:** an ETag or a content hash cannot be predicted, but whether it
+  changed can. `Tokens` maps route patterns to JSON pointers; each new value
+  there is observed as `$token1`, `$token2`, … in order of appearance, a
+  known one as the same symbol. `Do` returns the observed response, so a
+  driver can send a token it read earlier, current or stale.
+- **Headers:** `Request.Header` sends extra headers (`Idempotency-Key`).
 - **Allowed sets:** `httporacle.AsMultiset("/orders")` puts the arrays at
   those pointers in a canonical order; applied to both traces in the check,
   it compares lists without a guaranteed order as multisets.
