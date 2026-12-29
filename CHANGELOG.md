@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.0 (2026-12-29)
 
 - **HTTP** (`oracle/httporacle`): `Request.Header` sends extra headers, such
   as `Idempotency-Key`. `Client.Tokens` observes opaque values that change or

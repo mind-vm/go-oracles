@@ -3,7 +3,7 @@
 Oracle-based testing for Go, following the method of
 [TanStack Oracles](https://tanstack.com/oracles/latest).
 
-> Status: **v0.1.0, first release.** The method is complete (core, HTTP, gap
+> Status: **v0.2.0.** The method is complete (core, HTTP, gap
 > check, reach, concurrency); the API may still change between minor
 > versions. Requires Go 1.25.
 
