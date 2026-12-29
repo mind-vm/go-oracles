@@ -5,7 +5,7 @@ import (
 	"github.com/mind-vm/go-oracles/oracle/httporacle"
 )
 
-// The HTTP contract of the example (examples/orders/httpapi/README.md):
+// The HTTP contract of the example (examples/orders/README.md#http):
 //
 //	POST /orders              201 order, Location: /orders/{id}
 //	GET  /orders              200 {"orders": [order…]}, any order

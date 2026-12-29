@@ -106,7 +106,7 @@ func TestClonesAreIsolated(t *testing.T) {
 }
 
 // TestCloneCost measures clone plus drop, the per-history cost of the
-// template strategy (docs/fachkonzept.md, 5.4 and open decision 2).
+// template strategy (docs/design.md, "A database per history from a template").
 func TestCloneCost(t *testing.T) {
 	tpl, ctx := setup(t)
 	var ds []time.Duration

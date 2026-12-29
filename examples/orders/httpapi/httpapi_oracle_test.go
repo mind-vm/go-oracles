@@ -17,15 +17,14 @@ import (
 // Law orders.http-lifecycle
 //
 // For every sequence of create, get, list, pay and cancel requests by two
-// users and anonymous callers on up to three orders, each response follows the HTTP contract in
-// oraclemodel/http.go: the lifecycle open → paid | cancelled, a second cancel
+// users and anonymous callers on up to three orders, each response follows
+// the HTTP contract: the lifecycle open → paid | cancelled, a second cancel
 // and pay on a non-open order are 409, another user's order is 404 (never
 // 403) and missing from their list, a list holds exactly the caller's
 // orders in any order, every response is JSON, and an anonymous request is
 // 401 and changes nothing.
 //
-// Authority: docs/fachkonzept.md, section 5.5 (example law), and the
-// contract comment in oraclemodel/http.go.
+// Authority: examples/orders/README.md, "Lifecycle" and "HTTP".
 // Limits: no concurrency, no pagination, no webhooks; created_at is masked,
 // so neither its format nor its monotony is established.
 //
@@ -38,7 +37,7 @@ func TestOracle(t *testing.T) {
 		ID: "orders.http-lifecycle",
 		Law: oracle.Law{
 			Statement: "Every response follows the orders HTTP contract: open → paid|cancelled, cancelled is final, other users' orders are 404 and unlisted, a list holds exactly the caller's orders, anonymous requests are 401.",
-			Authority: "docs/fachkonzept.md#5.5 (example law); examples/orders/oraclemodel/http.go contract",
+			Authority: "examples/orders/README.md#http",
 			Limits:    []string{"no concurrency", "no pagination", "no webhooks", "created_at is masked"},
 			Status:    oracle.Adopted,
 		},

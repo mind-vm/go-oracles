@@ -91,10 +91,6 @@ type Calibration[P any] struct {
 type Bounds struct {
 	// Timeout per history; 30 seconds when zero.
 	Timeout time.Duration
-	// WorkRatio is the gap check's bound on a mutant's extra work: a mutant
-	// whose work is more than WorkRatio times the original's is killed.
-	// Zero means the default; otherwise at least 1.
-	WorkRatio float64
 	// Retries is how often a generated history that kept the law is run
 	// again, once a campaign has seen a failure, before it counts as
 	// passing. Set it when a failure depends on scheduling, such as for
@@ -258,9 +254,6 @@ func (p *Property[H, P, E]) validate() error {
 
 	if p.Bounds.Timeout < 0 {
 		bad("Bounds.Timeout is negative")
-	}
-	if p.Bounds.WorkRatio != 0 && p.Bounds.WorkRatio < 1 {
-		bad("Bounds.WorkRatio %v is below 1", p.Bounds.WorkRatio)
 	}
 	if p.Bounds.Retries < 0 {
 		bad("Bounds.Retries %d is negative", p.Bounds.Retries)

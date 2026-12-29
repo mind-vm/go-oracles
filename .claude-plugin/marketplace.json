@@ -1,0 +1,16 @@
+{
+  "name": "go-oracles",
+  "owner": {
+    "name": "mind-vm"
+  },
+  "metadata": {
+    "description": "Oracle testing for Go."
+  },
+  "plugins": [
+    {
+      "name": "go-oracles",
+      "source": "./",
+      "description": "Agent skill for writing, reviewing and hardening go-oracles oracles."
+    }
+  ]
+}

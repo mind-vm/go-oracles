@@ -8,7 +8,8 @@
 // violates the law. Calibrations prove that the check rejects known wrong
 // answers.
 //
-// The terms follow the TanStack Oracles glossary; see docs/fachkonzept.md.
+// The terms follow the TanStack Oracles glossary. A step-by-step guide is in
+// docs/guide.md of the repository, https://github.com/mind-vm/go-oracles.
 package oracle
 
 // LawStatus says whether a law may produce expected results.

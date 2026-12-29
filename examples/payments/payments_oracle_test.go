@@ -36,7 +36,7 @@ const latency = 200 * time.Microsecond
 // unpaid, so another key can pay it; a non-positive amount is rejected. The
 // gateway sees exactly one charge per paid order.
 //
-// Authority: docs/fachkonzept.md, section 10, P4 exit criterion (example law).
+// Authority: examples/payments/README.md, "Contract".
 // Limits: one process (in-memory state); the gateway only declines amounts
 // above m.DeclineAbove and never times out; no refunds.
 //
@@ -47,7 +47,7 @@ func TestOracle(t *testing.T) {
 		ID: "payments.idempotent-pay",
 		Law: oracle.Law{
 			Statement: "Concurrent pay requests are linearizable against the idempotency law: one charge per key and per paid order, repeats return the first result.",
-			Authority: "docs/fachkonzept.md#10 (P4 exit criterion, example law)",
+			Authority: "examples/payments/README.md#contract",
 			Limits:    []string{"one process", "gateway only declines amounts above 999, never times out", "no refunds"},
 			Status:    oracle.Adopted,
 		},

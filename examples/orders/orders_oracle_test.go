@@ -20,7 +20,7 @@ import (
 // a second cancel is a conflict, pay needs an open order, and another user's
 // order is not found (never forbidden), so its existence is not revealed.
 //
-// Authority: docs/fachkonzept.md, section 5.5 (example law).
+// Authority: examples/orders/README.md, "Lifecycle".
 // Limits: no concurrency, no pagination, no webhooks.
 //
 // Model: oraclemodel.Model simulates the lifecycle on symbols; it never sees
@@ -31,7 +31,7 @@ func TestOracle(t *testing.T) {
 		ID: "orders.lifecycle",
 		Law: oracle.Law{
 			Statement: "For every op sequence each result follows the lifecycle open → paid|cancelled; cancelled is final; other users' orders are not found.",
-			Authority: "docs/fachkonzept.md#5.5 (example law)",
+			Authority: "examples/orders/README.md#lifecycle",
 			Limits:    []string{"no concurrency", "no pagination", "no webhooks"},
 			Status:    oracle.Adopted,
 		},
