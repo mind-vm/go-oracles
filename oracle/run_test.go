@@ -4,7 +4,9 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"math/rand/v2"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -339,6 +341,41 @@ func TestDiffTrace(t *testing.T) {
 		v := DiffTrace(a, c.got)
 		if v.Pass != c.pass || v.Checkpoint != c.cp || !strings.Contains(v.Diff, c.diff) {
 			t.Errorf("%s: got %+v", c.name, v)
+		}
+	}
+}
+
+// A trace whose order the contract leaves free must still shrink: the failure
+// message rapid compares between replays may not show that order.
+func TestShrinkingWithFreeOrder(t *testing.T) {
+	p := sumProperty(true)
+	p.Histories = Histories[sumHistory]{Generated: p.Histories.Generated, Seeds: []uint64{1}}
+	p.States, p.Calibrations = nil, nil
+	p.Model = func(h sumHistory) Trace {
+		sorted := append([]int{}, h...)
+		slices.Sort(sorted)
+		return Trace{{"all", sorted}}
+	}
+	p.Driver = func(_ context.Context, h sumHistory, rec *Recorder) {
+		out := []int{}
+		for _, v := range h {
+			out = append(out, v)
+			if v == 7 {
+				out = append(out, v)
+			}
+		}
+		rand.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
+		rec.Observe("all", out)
+	}
+	p.Check = func(_ sumHistory, want Trace, tr Trace) Verdict {
+		got := slices.Clone(tr[0].Value.([]int))
+		slices.Sort(got)
+		return Differs("all", want[0].Value, got)
+	}
+	for i := range 5 {
+		ft := runFake(t, p)
+		if log := ft.log.String(); !strings.Contains(log, "history: [7]\n") {
+			t.Fatalf("run %d: not shrunk to [7]:\n%s", i, log)
 		}
 	}
 }

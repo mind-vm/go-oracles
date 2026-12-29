@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 )
 
 var (
@@ -22,9 +23,10 @@ const (
 )
 
 type Order struct {
-	ID     string
-	Owner  string
-	Status Status
+	ID        string
+	Owner     string
+	Status    Status
+	CreatedAt time.Time
 }
 
 // Service keeps orders in memory. Its IDs are generated, so a model cannot
@@ -43,7 +45,7 @@ func (s *Service) Create(user string) Order {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.next++
-	o := &Order{ID: fmt.Sprintf("ord_%04d", s.next), Owner: user, Status: StatusOpen}
+	o := &Order{ID: fmt.Sprintf("ord_%04d", s.next), Owner: user, Status: StatusOpen, CreatedAt: time.Now().UTC()}
 	s.orders[o.ID] = o
 	return *o
 }
@@ -94,4 +96,17 @@ func (s *Service) Cancel(user, id string) (Order, error) {
 	}
 	o.Status = StatusCancelled
 	return *o, nil
+}
+
+// List returns the user's orders in no particular order.
+func (s *Service) List(user string) []Order {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []Order{}
+	for _, o := range s.orders {
+		if o.Owner == user {
+			out = append(out, *o)
+		}
+	}
+	return out
 }
