@@ -4,8 +4,9 @@ Oracle-based testing for Go, following the method of
 [TanStack Oracles](https://tanstack.com/oracles/latest).
 
 > Status: **v0.x, pre-release.** The method is complete (core, HTTP, gap
-> check, reach, concurrency); the API may still change between minor
-> versions. Requires Go 1.25.
+> check, reach, concurrency) and on `main`; no version is tagged yet, so
+> `@latest` is the newest commit on `main`. The API may still change between
+> minor versions. Requires Go 1.25.
 
 An oracle states a promised behavior as a **law** (statement, authority,
 limits), generates **histories** with [rapid](https://github.com/flyingmutant/rapid),
@@ -144,6 +145,11 @@ from production:
   bind a symbol to the ID in a 2xx response; symbols in paths and JSON
   bodies are expanded, and bound IDs in responses are turned back into
   symbols (also inside strings such as `Location: /orders/$o1`).
+- **Numeric IDs:** an ID that production returns as a JSON number is bound
+  the same way and sent back as a number. A number in a response looks like
+  any other number, so name the fields that hold IDs: `IDs` maps route
+  patterns to JSON pointers (`"GET /orders": {"/orders/*/id"}`), like `Mask`.
+  The value at `BindFrom` needs no entry.
 - **Masking:** `Mask` maps a route pattern (`"*"`, `"GET /orders/*"`) to JSON
   pointers (`"/created_at"`, `"/orders/*/created_at"`) whose values become
   `httporacle.Masked`.

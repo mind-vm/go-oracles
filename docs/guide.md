@@ -373,6 +373,7 @@ to your module with Go's `tool` directive.
 |---|---|
 | The oracle is skipped | the law's `Status` is not `oracle.Adopted` |
 | "failed after 0 tests" | rapid replays an old failfile from `testdata/rapid/`; delete it once the bug is fixed |
+| an ID in a response shows as a number, not as `$o1` | production returns numeric IDs: name the field in `httporacle.Client.IDs` |
 | rapid says "flaky test" | the failure depends on scheduling or shared state: give each history a fresh system; for concurrency set `Bounds.Retries` |
 | "observation … is not plain data" | the recorded value holds a pointer, func, channel or unexported field; record a small result struct |
 | a constructed history "does not enter" a state | under `-tags oracleprobe` its `probe.Hit` never fired: fix the history or the probe |
