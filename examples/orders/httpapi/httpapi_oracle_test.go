@@ -17,11 +17,12 @@ import (
 // Law orders.http-lifecycle
 //
 // For every sequence of create, get, list, pay and cancel requests by two
-// users on up to three orders, each response follows the HTTP contract in
+// users and anonymous callers on up to three orders, each response follows the HTTP contract in
 // oraclemodel/http.go: the lifecycle open → paid | cancelled, a second cancel
 // and pay on a non-open order are 409, another user's order is 404 (never
-// 403) and missing from their list, and a list holds exactly the caller's
-// orders in any order.
+// 403) and missing from their list, a list holds exactly the caller's
+// orders in any order, every response is JSON, and an anonymous request is
+// 401 and changes nothing.
 //
 // Authority: docs/fachkonzept.md, section 5.5 (example law), and the
 // contract comment in oraclemodel/http.go.
@@ -36,7 +37,7 @@ func TestOracle(t *testing.T) {
 	oracle.Run(t, oracle.Property[m.History, m.Plan, oracle.Trace]{
 		ID: "orders.http-lifecycle",
 		Law: oracle.Law{
-			Statement: "Every response follows the orders HTTP contract: open → paid|cancelled, cancelled is final, other users' orders are 404 and unlisted, a list holds exactly the caller's orders.",
+			Statement: "Every response follows the orders HTTP contract: open → paid|cancelled, cancelled is final, other users' orders are 404 and unlisted, a list holds exactly the caller's orders, anonymous requests are 401.",
 			Authority: "docs/fachkonzept.md#5.5 (example law); examples/orders/oraclemodel/http.go contract",
 			Limits:    []string{"no concurrency", "no pagination", "no webhooks", "created_at is masked"},
 			Status:    oracle.Adopted,
@@ -57,13 +58,17 @@ func TestOracle(t *testing.T) {
 					History: m.Ops("create $o1 alice", "get $o1 bob", "pay $o1 bob", "cancel $o1 bob", "list bob", "get $o1 alice"),
 					Enters:  []string{"orders.foreign.hidden"},
 				},
+				"anonymous": {
+					History: m.Ops("create $o1 -", "create $o1 alice", "cancel $o1 -", "get $o1 alice", "list -"),
+					Enters:  []string{"orders.auth.required"},
+				},
 				"list-mixed-owners": {
 					History: m.Ops("create $o1 alice", "create $o2 bob", "create $o3 alice", "pay $o3 alice", "list alice", "list bob"),
 					Enters:  []string{"orders.list.own-only"},
 				},
 			},
 		},
-		States:  []string{"orders.cancel.already-cancelled", "orders.foreign.hidden", "orders.list.own-only"},
+		States:  []string{"orders.cancel.already-cancelled", "orders.foreign.hidden", "orders.list.own-only", "orders.auth.required"},
 		Resolve: m.Resolve,
 		Model:   m.ModelHTTP,
 		Driver:  drive(func(op m.Op) string { return op.As }),
@@ -100,7 +105,7 @@ func genHistory() *rapid.Generator[m.History] {
 		return m.Op{
 			Kind:  rapid.SampledFrom([]string{"create", "get", "list", "pay", "cancel"}).Draw(t, "kind"),
 			Order: rapid.SampledFrom([]string{"$o1", "$o2", "$o3"}).Draw(t, "order"),
-			As:    rapid.SampledFrom([]string{"alice", "bob"}).Draw(t, "as"),
+			As:    rapid.SampledFrom([]string{"alice", "bob", ""}).Draw(t, "as"),
 		}
 	})
 	return rapid.Custom(func(t *rapid.T) m.History {
@@ -121,7 +126,7 @@ func drive(user func(m.Op) string) func(context.Context, m.Plan, *oracle.Recorde
 			Handler: httpapi.New(orders.NewService()),
 			Auth:    func(r *http.Request, as string) { r.Header.Set("X-User", as) },
 			Mask:    map[string][]string{"*": {"/created_at", "/orders/*/created_at"}},
-			Headers: []string{"Location"},
+			Headers: []string{"Location", "Content-Type"},
 		}
 		for i, op := range p {
 			c.Do(ctx, rec, m.Checkpoint(i, op), request(op, user(op)))

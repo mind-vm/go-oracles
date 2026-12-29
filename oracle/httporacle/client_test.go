@@ -230,3 +230,18 @@ func TestPointers(t *testing.T) {
 		t.Error("update created a missing path")
 	}
 }
+
+func TestHandlerPanicIsObserved(t *testing.T) {
+	h := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		var m map[string]int
+		m["x"] = 1
+	})
+	tr := traceOf(t, &Client{Handler: h}, Request{Path: "/"}, Request{Path: "/"})
+	want := oracle.Trace{
+		{Checkpoint: "req0", Value: oracle.Panic{Message: "assignment to entry in nil map"}},
+		{Checkpoint: "req1", Value: oracle.Panic{Message: "assignment to entry in nil map"}},
+	}
+	if v := oracle.DiffTrace(want, tr); !v.Pass {
+		t.Fatal(v.Diff)
+	}
+}

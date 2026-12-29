@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -21,6 +22,12 @@ import (
 // ViolationMarker starts the structured line every violation writes to the
 // test log. The gap check counts only kills that carry it.
 const ViolationMarker = "ORACLE_VIOLATION"
+
+// GapModeEnv is set to 1 by the gap check (cmd/oracle-gaps). Under it, Run
+// leaves out the random campaign and the calibrations.
+const GapModeEnv = "ORACLE_GAPS"
+
+func gapMode() bool { return os.Getenv(GapModeEnv) == "1" }
 
 // Run registers the property as subtests of t, under the property's ID:
 //
@@ -80,7 +87,9 @@ func run[H, P, E any](t tester, p Property[H, P, E]) {
 				}
 			})
 		}
-		if hs.Generated != nil {
+		// Under the gap check only the reproducible campaigns judge a mutant:
+		// a random seed would make kills differ from run to run.
+		if hs.Generated != nil && !gapMode() {
 			t.Run("random", r.randomCampaign)
 		}
 		if len(hs.Fixed) > 0 {
@@ -102,7 +111,9 @@ func run[H, P, E any](t tester, p Property[H, P, E]) {
 		if hs.Enumerated != nil {
 			t.Run("enumerated", r.enumerated)
 		}
-		if len(p.Calibrations) > 0 {
+		// Calibrations judge the check, not production, so a mutant of
+		// production cannot be killed by one.
+		if len(p.Calibrations) > 0 && !gapMode() {
 			t.Run("calibration", func(t tester) {
 				for _, c := range p.Calibrations {
 					t.Run(c.Name, func(t tester) { r.calibrate(t, c) })

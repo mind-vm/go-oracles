@@ -78,6 +78,27 @@ func (r *Recorder) ObserveErr(checkpoint string, err error) {
 	r.Observe(checkpoint, ErrorValue{Message: err.Error()})
 }
 
+// Panic is how Guard records a panic of production: its message as data.
+type Panic struct {
+	Message string
+}
+
+// Guard calls f, the call of one production entry point. If f panics, the
+// panic is recorded at checkpoint as Panic{Message} instead of ending the
+// driver, so the check can judge it against the law like any other answer,
+// and Guard returns false. A driver should stop its plan then: production
+// state after a panic is unknown.
+func (r *Recorder) Guard(checkpoint string, f func()) (ok bool) {
+	defer func() {
+		if x := recover(); x != nil {
+			r.Observe(checkpoint, Panic{Message: fmt.Sprint(x)})
+			ok = false
+		}
+	}()
+	f()
+	return true
+}
+
 func (r *Recorder) result() (Trace, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

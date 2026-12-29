@@ -101,16 +101,21 @@ func drive(user func(m.Op) string) func(context.Context, m.Plan, *oracle.Recorde
 			}
 			var o orders.Order
 			var err error
-			switch op.Kind {
-			case "create":
-				o = svc.Create(user(op))
-				ids[op.Order] = o.ID
-			case "get":
-				o, err = svc.Get(user(op), id)
-			case "pay":
-				o, err = svc.Pay(user(op), id)
-			case "cancel":
-				o, err = svc.Cancel(user(op), id)
+			// A panic of production is its answer at this checkpoint.
+			if !rec.Guard(m.Checkpoint(i, op), func() {
+				switch op.Kind {
+				case "create":
+					o = svc.Create(user(op))
+					ids[op.Order] = o.ID
+				case "get":
+					o, err = svc.Get(user(op), id)
+				case "pay":
+					o, err = svc.Pay(user(op), id)
+				case "cancel":
+					o, err = svc.Cancel(user(op), id)
+				}
+			}) {
+				return
 			}
 			rec.Observe(m.Checkpoint(i, op), result(o, err))
 		}
