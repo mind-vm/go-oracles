@@ -32,7 +32,7 @@ func AsMultiset(pointers ...string) func(oracle.Trace) oracle.Trace {
 			if !ok {
 				continue
 			}
-			body := mapStrings(resp.Body, func(s string) string { return s }) // deep copy
+			body := mapScalars(resp.Body, func(v any) any { return v }) // deep copy
 			for _, segs := range parsed {
 				body = update(body, segs, func(v any) any {
 					if xs, ok := v.([]any); ok {

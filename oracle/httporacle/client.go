@@ -19,7 +19,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path"
-	"strconv"
 	"strings"
 
 	"github.com/mind-vm/go-oracles/oracle"
@@ -41,7 +40,8 @@ type Request struct {
 	// Path may contain symbols: "/orders/$o1/cancel".
 	Path string
 	// Body is sent as JSON; a string or []byte is sent as it is. Strings in
-	// a JSON body that are bound symbols are replaced by their IDs.
+	// a JSON body that are bound symbols are replaced by their IDs, as a
+	// number when production returned the ID as a number.
 	Body any
 	// As is the auth context (a role or user symbol), passed to Client.Auth.
 	As string
@@ -69,6 +69,11 @@ type Client struct {
 	// a path.Match pattern on the symbolic path: "POST /orders/*/cancel".
 	// A pointer segment "*" selects every array element or object member.
 	Mask map[string][]string
+	// IDs maps a route pattern (as in Mask) to JSON pointers of body values
+	// that hold IDs. It is needed only for numeric IDs: a number there that
+	// is bound to a symbol is observed as the symbol. IDs in strings, and
+	// the value at a request's BindFrom, are recognized without it.
+	IDs map[string][]string
 	// Headers are the response headers to observe; all others are ignored.
 	Headers []string
 }
@@ -121,11 +126,11 @@ func (c *Client) newRequest(ctx context.Context, r Request) *http.Request {
 	case []byte:
 		body = bytes.NewReader(b)
 	default:
-		expanded := mapStrings(JSON(b), func(s string) string {
-			if id, ok := c.Refs.ID(s); ok {
-				return id
+		expanded := mapScalars(JSON(b), func(v any) any {
+			if s, ok := v.(string); ok {
+				return c.Refs.value(s)
 			}
-			return s
+			return v
 		})
 		data, err := json.Marshal(expanded)
 		if err != nil {
@@ -164,6 +169,16 @@ func (c *Client) newRequest(ctx context.Context, r Request) *http.Request {
 
 func (c *Client) send(req *http.Request) (int, http.Header, []byte) {
 	if c.Handler != nil {
+		// The request was built as a client's; give the handler what
+		// net/http guarantees a server's.
+		if req.Body == nil {
+			req.Body = http.NoBody
+		}
+		if req.Host == "" {
+			req.Host = "example.com"
+		}
+		req.RequestURI = req.URL.RequestURI()
+		req.RemoteAddr = "192.0.2.1:1234"
 		w := httptest.NewRecorder()
 		c.Handler.ServeHTTP(w, req)
 		res := w.Result()
@@ -186,6 +201,9 @@ func (c *Client) send(req *http.Request) (int, http.Header, []byte) {
 	return res.StatusCode, res.Header, raw
 }
 
+// decode returns the JSON body with its numbers as json.Number, so that
+// numeric IDs beyond 2^53 keep their digits; normalizeBody turns the numbers
+// that are not IDs into float64.
 func decode(header http.Header, raw []byte) any {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil
@@ -194,7 +212,12 @@ func decode(header http.Header, raw []byte) any {
 	if strings.Contains(ct, "json") || ct == "" {
 		var v any
 		if err := json.Unmarshal(raw, &v); err == nil {
-			return v
+			dec := json.NewDecoder(bytes.NewReader(raw))
+			dec.UseNumber()
+			var exact any
+			if err := dec.Decode(&exact); err == nil {
+				return exact
+			}
 		}
 	}
 	return string(raw)
@@ -205,30 +228,55 @@ func (c *Client) bind(r Request, body any) {
 	if !ok {
 		return // the observation shows the missing ID
 	}
-	var id string
 	switch v := v.(type) {
 	case string:
-		id = v
-	case float64:
-		id = strconv.FormatFloat(v, 'f', -1, 64)
-	default:
-		return
+		c.Refs.Bind(r.BindRef, v)
+	case json.Number:
+		c.Refs.bind(r.BindRef, v.String(), true)
 	}
-	c.Refs.Bind(r.BindRef, id)
 }
 
 func (c *Client) normalizeBody(r Request, body any) any {
-	body = mapStrings(body, c.Refs.symbolize)
-	for pattern, pointers := range c.Mask {
+	symbol := func(v any) any {
+		if n, ok := v.(json.Number); ok {
+			if s, ok := c.Refs.Symbol(n.String()); ok {
+				return s
+			}
+		}
+		return v
+	}
+	if r.BindRef != "" {
+		if segs, err := parsePointer(r.BindFrom); err == nil {
+			body = update(body, segs, symbol)
+		}
+	}
+	body = updateRoutes("IDs", c.IDs, r, body, symbol)
+	body = mapScalars(body, func(v any) any {
+		switch v := v.(type) {
+		case string:
+			return c.Refs.symbolize(v)
+		case json.Number:
+			f, _ := v.Float64() // decode has checked the range
+			return f
+		}
+		return v
+	})
+	return updateRoutes("Mask", c.Mask, r, body, func(any) any { return Masked })
+}
+
+// updateRoutes applies f to the values that the pointers of every matching
+// route pattern select. field names the Client field in error messages.
+func updateRoutes(field string, routes map[string][]string, r Request, body any, f func(any) any) any {
+	for pattern, pointers := range routes {
 		if !matchRoute(pattern, r.Method, r.Path) {
 			continue
 		}
 		for _, p := range pointers {
 			segs, err := parsePointer(p)
 			if err != nil {
-				panic(fmt.Sprintf("httporacle: Mask[%q]: %v", pattern, err))
+				panic(fmt.Sprintf("httporacle: %s[%q]: %v", field, pattern, err))
 			}
-			body = update(body, segs, func(any) any { return Masked })
+			body = update(body, segs, f)
 		}
 	}
 	return body

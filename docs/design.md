@@ -146,7 +146,10 @@ an injected transaction. In-memory fakes fit pure domain logic.
 IDs, timestamps and ETags are unpredictable, and the model must not read
 them from production. A plan names resources by symbols (`$o1`), the HTTP
 client binds them to real IDs and maps the IDs in responses back to
-symbols. Values the contract leaves free are masked, and unordered lists
+symbols. Inside a string, only a whole ID is replaced, never a part of a
+longer word or number. A JSON number becomes a symbol only in the fields
+`Client.IDs` names (and at `BindFrom`), because a count can equal an ID by
+chance. Values the contract leaves free are masked, and unordered lists
 are compared as multisets.
 
 ### Concurrency: linearizability with retries

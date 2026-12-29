@@ -81,6 +81,7 @@ c := &httporacle.Client{
 	Handler: h,                       // in process; or BaseURL: "http://…" (black-box)
 	Auth:    func(r *http.Request, as string) { r.Header.Set("Authorization", token(as)) },
 	Mask:    map[string][]string{"*": {"/created_at"}, "GET /orders/*": {"/etag"}},
+	IDs:     map[string][]string{"GET /orders": {"/orders/*/id"}}, // only for numeric IDs
 	Headers: []string{"Location"},
 }
 c.Do(ctx, rec, "op[0] create", httporacle.Request{Method: "POST", Path: "/orders", Body: body, As: "alice", BindRef: "$o1", BindFrom: "/id"})
@@ -88,7 +89,8 @@ c.Do(ctx, rec, "op[1] get", httporacle.Request{Method: "GET", Path: "/orders/$o1
 ```
 
 A response is observed as `httporacle.Response{Status, Body, Headers}`. Bound
-IDs come back as symbols. Masked values are `httporacle.Masked`. In the check,
+IDs come back as symbols; numeric IDs outside `BindFrom` only at the pointers
+in `IDs`. Masked values are `httporacle.Masked`. In the check,
 apply `httporacle.AsMultiset("/items")` to both traces for unordered lists.
 `httporacle.JSON(v)` turns a typed value into the observed body form for the
 model. Make one Client per history.

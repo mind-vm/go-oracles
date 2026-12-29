@@ -12,8 +12,9 @@ v1.
   driver), replay lines and the `ORACLE_VIOLATION` marker. Observations are
   plain data. Production errors and panics are observations.
 - **HTTP** (`oracle/httporacle`): in-process or black-box client, symbolic
-  references for server-generated IDs, masking, multisets for unordered
-  lists.
+  references for server-generated IDs (strings or JSON numbers, `Client.IDs`),
+  masking, multisets for unordered lists. In-process handlers get a request
+  as `net/http` gives it to a server, with a non-nil body.
 - **Database isolation** (`oracle/pgtemplate`): a Postgres database per
   history, cloned from a migrated template.
 - **Reach** (`oracle/probe`): `probe.Hit` marks boundary states. Under

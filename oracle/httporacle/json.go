@@ -27,26 +27,24 @@ func JSON(v any) any {
 	return out
 }
 
-// mapStrings returns a copy of a generic JSON value with f applied to every
-// string, object keys excluded.
-func mapStrings(v any, f func(string) string) any {
+// mapScalars returns a copy of a generic JSON value with f applied to every
+// value that is neither an object nor an array.
+func mapScalars(v any, f func(any) any) any {
 	switch v := v.(type) {
-	case string:
-		return f(v)
 	case map[string]any:
 		out := make(map[string]any, len(v))
 		for k, e := range v {
-			out[k] = mapStrings(e, f)
+			out[k] = mapScalars(e, f)
 		}
 		return out
 	case []any:
 		out := make([]any, len(v))
 		for i, e := range v {
-			out[i] = mapStrings(e, f)
+			out[i] = mapScalars(e, f)
 		}
 		return out
 	default:
-		return v
+		return f(v)
 	}
 }
 
@@ -138,5 +136,3 @@ func sortCanonical(xs []any) {
 func sortByLenDesc(xs []string) {
 	slices.SortStableFunc(xs, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
 }
-
-func replaceAll(s, old, new string) string { return strings.ReplaceAll(s, old, new) }
