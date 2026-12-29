@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"pgregory.net/rapid"
+
+	"github.com/mind-vm/go-oracles/oracle/probe"
 )
 
 // fakeT records what the runner reports, so the framework's own failures can
@@ -134,6 +136,9 @@ func sumProperty(buggy bool) Property[sumHistory, sumHistory, Trace] {
 				total += v
 				if buggy && v == 7 {
 					total += v
+				}
+				if total > 0 {
+					probe.Hit("sum.nonzero")
 				}
 				rec.Observe(fmt.Sprintf("add[%d]", i), total)
 			}
@@ -395,5 +400,15 @@ func TestGuardRecordsPanic(t *testing.T) {
 	want := Trace{{"ok", 1}, {"boom", Panic{Message: "nil map"}}}
 	if v := DiffTrace(want, tr); !v.Pass {
 		t.Fatal(v.Diff)
+	}
+}
+
+func TestReachNotVerifiedWithoutTag(t *testing.T) {
+	if probe.Enabled {
+		t.Skip("built with oracleprobe")
+	}
+	ft := runFake(t, sumProperty(false))
+	if !strings.Contains(ft.log.String(), "reach is not verified; run the tests with -tags oracleprobe") {
+		t.Errorf("no hint:\n%s", ft.log)
 	}
 }

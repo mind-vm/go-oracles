@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mind-vm/go-oracles/examples/orders"
+	"github.com/mind-vm/go-oracles/oracle/probe"
 )
 
 type orderJSON struct {
@@ -53,6 +54,7 @@ func authed(h func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc
 	return func(w http.ResponseWriter, r *http.Request) {
 		user := r.Header.Get("X-User")
 		if user == "" {
+			probe.Hit("orders.auth.required")
 			write(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
 			return
 		}

@@ -47,7 +47,9 @@ type goTest struct {
 }
 
 func (g goTest) exec(ctx context.Context) (*testRun, error) {
-	args := []string{"test", "-count=1", "-json", "-run", g.run, "-timeout", g.timeout.String()}
+	// The oracleprobe tag turns on reach: a baseline whose constructed
+	// histories miss their states fails.
+	args := []string{"test", "-count=1", "-json", "-tags", "oracleprobe", "-run", g.run, "-timeout", g.timeout.String()}
 	if g.overlay != "" {
 		args = append(args, "-overlay", g.overlay)
 	}
