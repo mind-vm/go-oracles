@@ -413,16 +413,31 @@ func runMutant(ctx context.Context, cfg Config, root string, m *Mutant, owners [
 	return res
 }
 
+// moduleRoot finds the module that contains dir. In a workspace, go list -m
+// names every module of go.work, so the go.mod is asked for instead.
 func moduleRoot(dir string) (root, module string, err error) {
-	cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}\t{{.Path}}")
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	if err != nil {
-		return "", "", fmt.Errorf("%s is not in a Go module: %v", dir, err)
+	run := func(args ...string) (string, error) {
+		cmd := exec.Command("go", args...)
+		cmd.Dir = dir
+		out, err := cmd.Output()
+		return strings.TrimSpace(string(out)), err
 	}
-	line := strings.TrimSpace(strings.Split(string(out), "\n")[0])
-	root, module, _ = strings.Cut(line, "\t")
-	return root, module, nil
+	mod, err := run("env", "GOMOD")
+	if err != nil {
+		return "", "", err
+	}
+	if mod == "" || mod == os.DevNull {
+		return "", "", fmt.Errorf("%s is not in a Go module", dir)
+	}
+	data, err := run("mod", "edit", "-json", mod)
+	if err != nil {
+		return "", "", fmt.Errorf("go mod edit -json %s: %v", mod, err)
+	}
+	var file struct{ Module struct{ Path string } }
+	if err := json.Unmarshal([]byte(data), &file); err != nil {
+		return "", "", fmt.Errorf("%s: %w", mod, err)
+	}
+	return filepath.Dir(mod), file.Module.Path, nil
 }
 
 func rel(root, path string) string {

@@ -214,3 +214,25 @@ func TestExamples(t *testing.T) {
 		}
 	}
 }
+
+func TestModuleRootInAWorkspace(t *testing.T) {
+	t.Setenv("GOWORK", "")
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []string{"a", "b"} {
+		if err := os.MkdirAll(filepath.Join(dir, m, "pkg"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(dir, m), "go.mod", "module example.com/"+m+"\n\ngo 1.25\n")
+	}
+	writeFile(t, dir, "go.work", "go 1.25\n\nuse (\n\t./a\n\t./b\n)\n")
+	root, module, err := moduleRoot(filepath.Join(dir, "b", "pkg"))
+	if err != nil || root != filepath.Join(dir, "b") || module != "example.com/b" {
+		t.Errorf("moduleRoot = %q, %q, %v", root, module, err)
+	}
+	if _, _, err := moduleRoot(t.TempDir()); err == nil {
+		t.Error("no error outside a module")
+	}
+}
