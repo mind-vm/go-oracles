@@ -3,10 +3,9 @@
 Oracle-based testing for Go, following the method of
 [TanStack Oracles](https://tanstack.com/oracles/latest).
 
-> Status: **v0.x, pre-release.** The method is complete (core, HTTP, gap
-> check, reach, concurrency) and on `main`; no version is tagged yet, so
-> `@latest` is the newest commit on `main`. The API may still change between
-> minor versions. Requires Go 1.25.
+> Status: **v0.1.0, first release.** The method is complete (core, HTTP, gap
+> check, reach, concurrency); the API may still change between minor
+> versions. Requires Go 1.25.
 
 An oracle states a promised behavior as a **law** (statement, authority,
 limits), generates **histories** with [rapid](https://github.com/flyingmutant/rapid),

@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.1.0 (unreleased)
+## v0.1.0 (2026-12-29)
 
 First public version. The API may still change in minor versions before
 v1.
