@@ -64,7 +64,9 @@ func (g goTest) exec(ctx context.Context) (*testRun, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = g.dir
-	cmd.Env = append(os.Environ(), "ORACLE_GAPS=1", "RAPID_NOFAILFILE=true")
+	// A kill needs the violation, not the minimal history: rapid reports
+	// the first failure without shrinking it.
+	cmd.Env = append(os.Environ(), "ORACLE_GAPS=1", "RAPID_NOFAILFILE=true", "RAPID_SHRINKTIME=1ms")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()

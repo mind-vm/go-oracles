@@ -99,6 +99,13 @@ func Status() (int, error) {
 	return http.StatusConflict, err
 }
 
+func (s *S) Get() int {
+	s.mu.Lock()
+	n := s.n
+	s.mu.Unlock()
+	return n
+}
+
 func Unowned() int { return 1 + 2 }
 `
 
@@ -106,7 +113,7 @@ func TestGenerate(t *testing.T) {
 	dir := t.TempDir()
 	path := writeFile(t, dir, "p.go", prodSrc)
 	pkg := &Package{ImportPath: "example.com/p", Dir: dir, GoFiles: []string{"p.go"}}
-	ms, err := generate(pkg, map[string][]string{"(*S).Add": {"p.add"}, "Status": {"p.status"}})
+	ms, err := generate(pkg, map[string][]string{"(*S).Add": {"p.add"}, "Status": {"p.status"}, "(*S).Get": {"p.get"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,6 +140,8 @@ func TestGenerate(t *testing.T) {
 		"(*S).Add boolean: return true → return false",
 		"Status drop-error: return http.StatusConflict, err → return http.StatusConflict, nil",
 		"Status http-status: return http.StatusConflict, err → return http.StatusOK, err",
+		// An explicit Lock is never removed alone; its Unlock is.
+		"(*S).Get remove-call: s.mu.Unlock() → (statement removed)",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("mutants:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -141,6 +150,7 @@ func TestGenerate(t *testing.T) {
 	src, _ := os.ReadFile(path)
 	lock := ms[0]
 	out := string(lock.apply(src))
+	out = out[strings.Index(out, "func (s *S) Add"):strings.Index(out, "func Status")]
 	if strings.Contains(out, "s.mu.Lock()") || strings.Contains(out, "s.mu.Unlock()") || !strings.Contains(out, "if x < 0") {
 		t.Errorf("remove-lock applied wrongly:\n%s", out)
 	}

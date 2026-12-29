@@ -95,6 +95,12 @@ type Bounds struct {
 	// whose work is more than WorkRatio times the original's is killed.
 	// Zero means the default; otherwise at least 1.
 	WorkRatio float64
+	// Retries is how often a generated history that kept the law is run
+	// again, once a campaign has seen a failure, before it counts as
+	// passing. Set it when a failure depends on scheduling, such as for
+	// concurrent histories (package linearize): rapid then keeps the failure
+	// while it shrinks instead of reporting a flaky test. Zero means none.
+	Retries int
 }
 
 const defaultTimeout = 30 * time.Second
@@ -255,6 +261,9 @@ func (p *Property[H, P, E]) validate() error {
 	}
 	if p.Bounds.WorkRatio != 0 && p.Bounds.WorkRatio < 1 {
 		bad("Bounds.WorkRatio %v is below 1", p.Bounds.WorkRatio)
+	}
+	if p.Bounds.Retries < 0 {
+		bad("Bounds.Retries %d is negative", p.Bounds.Retries)
 	}
 
 	return errors.Join(errs...)

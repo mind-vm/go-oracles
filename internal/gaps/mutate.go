@@ -262,7 +262,10 @@ func (g *generator) walk(body ast.Node) {
 				if isProbe(call) {
 					return false
 				}
-				if !locks[n] {
+				// A Lock without its pair is never removed alone: the Unlock
+				// that follows would be a fatal error of the runtime in every
+				// run that reaches it, not a behavior a law could judge.
+				if !locks[n] && g.lockCall(n, "Lock", "RLock") == "" {
 					g.add("remove-call", n.Pos(), n.End(), "")
 				}
 			}

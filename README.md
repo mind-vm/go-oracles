@@ -3,7 +3,7 @@
 Oracle-based testing for Go, following the method of
 [TanStack Oracles](https://tanstack.com/oracles/latest).
 
-> Status: **pre-alpha, phases P0–P3** (core, HTTP, gap check, hardening). The API will change.
+> Status: **pre-alpha, phases P0–P4** (core, HTTP, gap check, hardening, concurrency). The API will change.
 > Requires Go 1.25.
 
 An oracle states a promised behavior as a **law** (statement, authority,
@@ -215,6 +215,81 @@ probes each history hits and fails a constructed history that does not enter
 the states it names in `Enters`; probes outside `States` and `Measured` are
 logged. The gap check always builds with the tag and never mutates a probe.
 
+## Concurrent histories
+
+`oracle/linearize` judges what happens when requests overlap. A
+`linearize.Plan` runs ops one after another (`Before`), then several clients
+at once, each its own ops in order (`Clients`), then again one after another
+(`After`). `linearize.Drive` runs the plan against a fresh system per attempt
+and records one `Event` per op with its call and return time on a logical
+clock. `linearize.Check` uses [porcupine](https://github.com/anishathalye/porcupine)
+to search for an order of the ops that respects real time and in which the
+sequential model gives every observed output; if there is none, the attempt
+is not linearizable and the law is violated.
+
+```go
+Driver: func(ctx context.Context, p m.Plan, rec *oracle.Recorder) {
+	linearize.Drive(ctx, rec, p, linearize.Options{Attempts: 10, Jitter: latency},
+		func() linearize.Invoke[m.Op, m.Result] {
+			svc := payments.NewService(newGateway())
+			return func(ctx context.Context, op m.Op) m.Result { return result(svc.Pay(ctx, op.Key, op.Order, op.Amount)) }
+		})
+},
+Check: func(_ m.Plan, spec m.Spec, tr oracle.Trace) oracle.Verdict {
+	return linearize.Check(spec, tr)
+},
+Bounds: oracle.Bounds{Retries: 5},
+```
+
+The model is a `linearize.Model{Init, Step}`: the law as a sequential state
+machine, written without the code. `Model` of the property returns it.
+
+A race shows only in some interleavings, so:
+
+- `Options.Attempts` runs the plan several times, `Options.Jitter` spreads
+  the clients' requests, and the clients start behind a barrier.
+- `Bounds.Retries` reruns a passing history during shrinking once the
+  campaign has seen a failure, so rapid keeps a schedule-dependent failure
+  and shrinks it instead of calling the test flaky.
+- Every violation has the checkpoint `linearizable`, so the failure message is
+  the same whichever interleaving showed it.
+- An op that does not return within `Options.Timeout` (2 s by default) is
+  recorded as `linearize.NoAnswer`, a panic as `oracle.Panic`; the check
+  rejects both, so a deadlock is a violation, not a hanging test.
+
+[examples/payments](examples/payments) is an idempotent payment endpoint in
+front of a slow card gateway. Its law: a request repeated with the same key
+returns the first result without a second charge, a paid order is rejected
+for every other key, a declined charge leaves the order unpaid. Both
+calibrations are races: the textbook check-then-charge implementation (as a
+mutant driver) charges twice when the same key arrives during the charge.
+Treating a pending charge as paid is found and shrunk to two clients:
+
+```
+observed (by call time, [call, return] on the logical clock):
+  [  1,  4] client 1 pay k2 o2 5000 → declined
+  [  2,  3] client 0 pay k1 o2 10 → already_paid
+  [  5,  6] seq      charges → []
+longest order the model explains (1 of 3 ops):
+  client 1 pay k2 o2 5000 → declined
+none of the ops that could come next matches the model (-want +got):
+  client 0 pay k1 o2 10 → already_paid
+      paymentsmodel.Result{
+    - 	Code:     "ok",
+    + 	Code:     "already_paid",
+```
+
+The gap check kills every mutant of the payment service, including removed
+unlocks and a removed `close` (deadlocks, now `NoAnswer`). It found one real
+gap on the way: the generator never drew the amount 1, so `amount <= 0` and
+`amount <= 1` were indistinguishable. The five `remove-lock` gaps in
+`examples/orders` remain: its critical sections do no I/O, so the window for
+a race is a few instructions wide. That is the race detector's ground; the
+orders laws name concurrency in their limits.
+
+Black-box mode needs no extra code: `httporacle.Client{BaseURL: …}` drives a
+running server instead of a handler, without probes and without the gap check.
+
 ## oraclelint
 
 `oraclelint` (a go/analysis analyzer) enforces what review would otherwise
@@ -257,8 +332,11 @@ From the phase plan in [docs/fachkonzept.md](docs/fachkonzept.md#10-phasenplan):
 - **P3 Hardening** (done): reach probes (`probe.Hit`, build tag
   `oracleprobe`), `oraclelint`, the checklist and the agent skill. Mutant
   schemata are left for when the overlay runner gets too slow.
-- **P4 optional**: concurrent histories with linearizability checks,
-  black-box mode.
+- **P4** (done): concurrent histories with linearizability checks
+  (`oracle/linearize`, porcupine), retries while shrinking, deadlocks as
+  violations; black-box mode through `httporacle.Client.BaseURL`. There is
+  no HTTP-specific wrapper yet: an `Invoke` can call `httporacle.Client.Do`,
+  with `Refs` set before the clients start (it is created lazily otherwise).
 
 ## Development
 
