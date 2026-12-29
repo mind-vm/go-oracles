@@ -51,7 +51,8 @@ type Request struct {
 	// As is the auth context (a role or user symbol), passed to Client.Auth.
 	As string
 	// BindRef binds this symbol to the ID found at BindFrom (a JSON pointer
-	// into the response body) when the response is 2xx.
+	// into the response body) when the response is 2xx. An ID that is
+	// already bound keeps its first symbol, and BindRef stays unbound.
 	BindRef  string
 	BindFrom string
 }
@@ -248,11 +249,20 @@ func (c *Client) bind(r Request, body any) {
 	if !ok {
 		return // the observation shows the missing ID
 	}
+	id, numeric := "", false
 	switch v := v.(type) {
 	case string:
-		c.Refs.Bind(r.BindRef, v)
+		id = v
 	case json.Number:
-		c.Refs.bind(r.BindRef, v.String(), true)
+		id, numeric = v.String(), true
+	default:
+		return
+	}
+	// An ID that already has a name keeps it: production answered with an
+	// existing resource, as for a retried create. The observation shows the
+	// old symbol, and the law says whether that is right.
+	if _, known := c.Refs.Symbol(id); !known {
+		c.Refs.bind(r.BindRef, id, numeric)
 	}
 }
 

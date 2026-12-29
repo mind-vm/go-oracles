@@ -165,3 +165,24 @@ func TestTokensAndHeaders(t *testing.T) {
 		t.Fatalf("at %s: %s", v.Checkpoint, v.Diff)
 	}
 }
+
+// A retried create that answers with the first resource is an observation,
+// not a broken plan.
+func TestRetriedCreateKeepsTheFirstSymbol(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"x1"}`)
+	})
+	c := &Client{Handler: h}
+	tr := traceOf(t, c,
+		Request{Method: "POST", Path: "/", BindRef: "$a", BindFrom: "/id"},
+		Request{Method: "POST", Path: "/", BindRef: "$b", BindFrom: "/id"},
+	)
+	want := Response{Status: 200, Body: JSON(map[string]string{"id": "$a"})}
+	if v := oracle.Differs("req1", want, tr[1].Value); !v.Pass {
+		t.Fatal(v.Diff)
+	}
+	if _, ok := c.Refs.ID("$b"); ok {
+		t.Error("$b was bound")
+	}
+}
