@@ -1,7 +1,7 @@
 {
   "name": "go-oracles",
   "displayName": "go-oracles",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Oracle testing for Go: write, review and harden oracles with go-oracles (laws, independent models, calibrations, gap check).",
   "author": {
     "name": "mind-vm"

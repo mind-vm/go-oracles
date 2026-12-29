@@ -23,6 +23,7 @@ type Refs struct {
 	order []string          // ids in binding order, for stable replacement
 	// numeric holds the ids production returned as JSON numbers.
 	numeric map[string]bool
+	tokens  int // number of tokens named so far
 }
 
 func NewRefs() *Refs {
@@ -64,6 +65,19 @@ func (r *Refs) value(s string) any {
 		return json.Number(id)
 	}
 	return id
+}
+
+// token returns the symbol of an opaque value, naming a new one $token<n>.
+func (r *Refs) token(value string) string {
+	if s, ok := r.Symbol(value); ok {
+		return s
+	}
+	r.mu.Lock()
+	r.tokens++
+	s := fmt.Sprintf("$token%d", r.tokens)
+	r.mu.Unlock()
+	r.Bind(s, value)
+	return s
 }
 
 // ID returns the id bound to symbol.

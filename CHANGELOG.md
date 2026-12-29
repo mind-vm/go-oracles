@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.0 (2026-12-29)
+
+- **HTTP** (`oracle/httporacle`): `Request.Header` sends extra headers, such
+  as `Idempotency-Key`. `Client.Tokens` observes opaque values that change or
+  repeat, such as content hashes, as `$token1`, `$token2`, …. `Client.Do`
+  returns the observed response, so a driver can send on what it read. A
+  create that answers with an ID that already has a symbol, as an idempotent
+  retry does, is observed with that symbol instead of an oracle error.
+- **Gap check** (`cmd/oracle-gaps`): works in a `go.work` workspace; it took
+  the first module of the workspace for the one to check.
+
 ## v0.1.0 (2026-12-29)
 
 First public version. The API may still change in minor versions before

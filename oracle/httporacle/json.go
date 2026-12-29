@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -101,8 +102,9 @@ func update(v any, segs []string, f func(any) any) any {
 	switch c := v.(type) {
 	case map[string]any:
 		if s == "*" {
-			for k, e := range c {
-				c[k] = update(e, rest, f)
+			// In key order: tokens are numbered as they appear.
+			for _, k := range slices.Sorted(maps.Keys(c)) {
+				c[k] = update(c[k], rest, f)
 			}
 		} else if e, ok := c[s]; ok {
 			c[s] = update(e, rest, f)

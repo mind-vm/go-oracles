@@ -16,9 +16,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/mind-vm/go-oracles/oracle"
@@ -43,10 +45,14 @@ type Request struct {
 	// a JSON body that are bound symbols are replaced by their IDs, as a
 	// number when production returned the ID as a number.
 	Body any
+	// Header holds extra request headers, such as Idempotency-Key. Values
+	// may contain symbols.
+	Header map[string]string
 	// As is the auth context (a role or user symbol), passed to Client.Auth.
 	As string
 	// BindRef binds this symbol to the ID found at BindFrom (a JSON pointer
-	// into the response body) when the response is 2xx.
+	// into the response body) when the response is 2xx. An ID that is
+	// already bound keeps its first symbol, and BindRef stays unbound.
 	BindRef  string
 	BindFrom string
 }
@@ -74,6 +80,13 @@ type Client struct {
 	// is bound to a symbol is observed as the symbol. IDs in strings, and
 	// the value at a request's BindFrom, are recognized without it.
 	IDs map[string][]string
+	// Tokens maps a route pattern (as in Mask) to JSON pointers of opaque
+	// strings whose content no contract states but whose identity matters,
+	// such as an ETag or a content hash. Each new value is observed as
+	// "$token1", "$token2", … in the order of appearance in this history, and
+	// a value seen before as the same symbol. So a model can say that a value
+	// changed, stayed or came back, and a later request can send any of them.
+	Tokens map[string][]string
 	// Headers are the response headers to observe; all others are ignored.
 	Headers []string
 }
@@ -82,7 +95,11 @@ type Client struct {
 // in-process handler is recorded as oracle.Panic. Transport failures and
 // misuse panic, which the oracle reports as an oracle error, never as a law
 // violation.
-func (c *Client) Do(ctx context.Context, rec *oracle.Recorder, checkpoint string, r Request) {
+//
+// Do returns the response as it was observed, with symbols, so a driver can
+// send on what a client would have read, such as a token. It is the zero
+// Response after a panic. The driver still must not judge it.
+func (c *Client) Do(ctx context.Context, rec *oracle.Recorder, checkpoint string, r Request) Response {
 	if c.Refs == nil {
 		c.Refs = NewRefs()
 	}
@@ -94,7 +111,7 @@ func (c *Client) Do(ctx context.Context, rec *oracle.Recorder, checkpoint string
 		// A panic of an in-process handler is production's answer, not a
 		// broken driver: record it, so the law judges it.
 		if !rec.Guard(checkpoint, func() { status, header, raw = c.send(req) }) {
-			return
+			return Response{}
 		}
 	} else {
 		status, header, raw = c.send(req)
@@ -114,6 +131,7 @@ func (c *Client) Do(ctx context.Context, rec *oracle.Recorder, checkpoint string
 		}
 	}
 	rec.Observe(checkpoint, resp)
+	return resp
 }
 
 func (c *Client) newRequest(ctx context.Context, r Request) *http.Request {
@@ -157,6 +175,9 @@ func (c *Client) newRequest(ctx context.Context, r Request) *http.Request {
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
+	}
+	for k, v := range r.Header {
+		req.Header.Set(k, c.Refs.expand(v))
 	}
 	if r.As != "" {
 		if c.Auth == nil {
@@ -228,11 +249,20 @@ func (c *Client) bind(r Request, body any) {
 	if !ok {
 		return // the observation shows the missing ID
 	}
+	id, numeric := "", false
 	switch v := v.(type) {
 	case string:
-		c.Refs.Bind(r.BindRef, v)
+		id = v
 	case json.Number:
-		c.Refs.bind(r.BindRef, v.String(), true)
+		id, numeric = v.String(), true
+	default:
+		return
+	}
+	// An ID that already has a name keeps it: production answered with an
+	// existing resource, as for a retried create. The observation shows the
+	// old symbol, and the law says whether that is right.
+	if _, known := c.Refs.Symbol(id); !known {
+		c.Refs.bind(r.BindRef, id, numeric)
 	}
 }
 
@@ -251,6 +281,12 @@ func (c *Client) normalizeBody(r Request, body any) any {
 		}
 	}
 	body = updateRoutes("IDs", c.IDs, r, body, symbol)
+	body = updateRoutes("Tokens", c.Tokens, r, body, func(v any) any {
+		if s, ok := v.(string); ok && s != "" {
+			return c.Refs.token(s)
+		}
+		return v
+	})
 	body = mapScalars(body, func(v any) any {
 		switch v := v.(type) {
 		case string:
@@ -267,11 +303,11 @@ func (c *Client) normalizeBody(r Request, body any) any {
 // updateRoutes applies f to the values that the pointers of every matching
 // route pattern select. field names the Client field in error messages.
 func updateRoutes(field string, routes map[string][]string, r Request, body any, f func(any) any) any {
-	for pattern, pointers := range routes {
+	for _, pattern := range slices.Sorted(maps.Keys(routes)) {
 		if !matchRoute(pattern, r.Method, r.Path) {
 			continue
 		}
-		for _, p := range pointers {
+		for _, p := range routes[pattern] {
 			segs, err := parsePointer(p)
 			if err != nil {
 				panic(fmt.Sprintf("httporacle: %s[%q]: %v", field, pattern, err))

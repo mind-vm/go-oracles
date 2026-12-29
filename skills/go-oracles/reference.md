@@ -88,6 +88,11 @@ c.Do(ctx, rec, "op[0] create", httporacle.Request{Method: "POST", Path: "/orders
 c.Do(ctx, rec, "op[1] get", httporacle.Request{Method: "GET", Path: "/orders/$o1", As: "alice"})
 ```
 
+`Request.Header` adds headers. `Client.Tokens` (route pattern → pointers) turns
+opaque values such as hashes and ETags into `$token1`, `$token2`, … by first
+appearance; the model numbers distinct values the same way. `Do` returns the
+observed response, for sending on a token.
+
 A response is observed as `httporacle.Response{Status, Body, Headers}`. Bound
 IDs come back as symbols; numeric IDs outside `BindFrom` only at the pointers
 in `IDs`. Masked values are `httporacle.Masked`. In the check,
